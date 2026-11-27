@@ -9,6 +9,7 @@ import defaultFooterShowcase from '../config/footerShowcase.json';
 import defaultJobDetailsAd from '../config/jobDetailsAd.json';
 import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
 import defaultInfoItems from '../config/infoItems.json';
+import { generateUniqueJobSlugs } from '../utils/jobSlugs';
 
 
 // Get Google Apps Script Web App URL from Environment Variables
@@ -273,7 +274,8 @@ export const uploadPostImage = async (file) => {
 export const getJobs = async () => {
   try {
     const data = await callJobApiGet("getJobs");
-    return Array.isArray(data) ? data : [];
+    const list = Array.isArray(data) ? data : [];
+    return generateUniqueJobSlugs(list);
   } catch (err) {
     console.error("Error in getJobs:", err);
     return [];

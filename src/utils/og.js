@@ -77,14 +77,14 @@ export const normalizeOgTargetPath = (input) => {
   }
 
   const slugParts = ROUTE_TYPES.has(parts[0]?.toLowerCase()) ? parts.slice(1) : parts;
-  const slug = sanitizeOgSlug(slugParts.join('/')) || sanitizeOgSlug(parts.join('/')) || 'default';
+  const slug = sanitizeOgSlug(slugParts.join('/')) || (slugParts.length === 0 ? 'default' : sanitizeOgSlug(parts.join('/'))) || 'default';
 
   return {
     valid: true,
     routeType,
     slug,
-    targetPath: `/${routeType}/${slug}`,
-    routeKey: `${routeType}/${slug}`
+    targetPath: slug === 'default' ? `/${routeType}` : `/${routeType}/${slug}`,
+    routeKey: slug === 'default' ? routeType : `${routeType}/${slug}`
   };
 };
 

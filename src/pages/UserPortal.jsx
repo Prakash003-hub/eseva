@@ -897,6 +897,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       if (routeId.startsWith('form')) routeType = 'form';
       else if (routeId.startsWith('post')) routeType = 'post';
       else if (routeId.startsWith('job')) routeType = 'job';
+      else if (routeId.startsWith('info')) routeType = 'info';
       else if (routeId.startsWith('prod')) routeType = 'product';
     }
 
@@ -907,12 +908,15 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     const targetFormId = (routeType === 'form' ? routeId : '') || queryFormId;
     const targetJobId = (routeType === 'job' ? routeId : '') || queryJobId;
     const queryInfoId = searchParams.get('infoId');
-    if (queryInfoId && infoItems.length > 0) {
-      const targetInfo = infoItems.find(i => String(i.id).toLowerCase() === queryInfoId.toLowerCase());
+    const targetInfoId = (routeType === 'info' ? routeId : '') || queryInfoId;
+
+    if (targetInfoId && infoItems.length > 0) {
+      const targetInfo = infoItems.find(i => 
+        String(i.id).toLowerCase() === targetInfoId.toLowerCase() ||
+        (i.slug && String(i.slug).toLowerCase() === targetInfoId.toLowerCase())
+      );
       if (targetInfo && (!selectedInfoDetails || String(selectedInfoDetails.id) !== String(targetInfo.id))) {
-        if (activeTab !== 'info') {
-          // setSearchParams({ tab: 'info', infoId: queryInfoId });
-        }
+        if (activeTab !== 'info') setActiveTab('info');
         setSelectedInfoDetails(targetInfo);
       }
     }
@@ -926,8 +930,16 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       }
     }
 
+    if ((pathname === '/job' || pathname === '/jobs') && !targetJobId) {
+      if (activeTab !== 'jobs') setActiveTab('jobs');
+      if (selectedJobDetails) setSelectedJobDetails(null);
+    }
+
     if (targetJobId && jobs.length > 0) {
-      const targetJob = jobs.find(j => String(j.id).toLowerCase() === targetJobId.toLowerCase());
+      const targetJob = jobs.find(j => 
+        (j.slug && String(j.slug).toLowerCase() === targetJobId.toLowerCase()) ||
+        String(j.id).toLowerCase() === targetJobId.toLowerCase()
+      );
       if (targetJob && (!selectedJobDetails || String(selectedJobDetails.id) !== String(targetJob.id))) {
         if (activeTab !== 'jobs') setActiveTab('jobs');
         setSelectedJobDetails(targetJob);
@@ -945,7 +957,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
         }
       }, 500);
     }
-  }, [forms, jobs, posts, searchParams, activeTab, selectedForm, selectedJobDetails]);
+  }, [forms, jobs, posts, infoItems, searchParams, activeTab, selectedForm, selectedJobDetails, selectedInfoDetails]);
 
   const handleCloseFormWizard = () => {
     setSelectedForm(null);
@@ -1210,11 +1222,21 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     );
   };
 
+  const handleOpenJobDetails = (job) => {
+    setSelectedJobDetails(job);
+    const slug = job.slug || job.id;
+    try {
+      window.history.pushState({}, '', `/job/${slug}`);
+    } catch (e) {}
+  };
+
   const handleCloseJobDetails = () => {
     setSelectedJobDetails(null);
     if (activeTab !== 'jobs') setActiveTab('jobs');
     try {
-      if (window.location.pathname !== '/user') {
+      if (window.location.pathname.startsWith('/job/')) {
+        window.history.pushState({}, '', '/job');
+      } else if (window.location.pathname !== '/user') {
         window.history.pushState({}, '', '/user?tab=jobs');
       }
     } catch (e) {}
@@ -1278,6 +1300,13 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       if (postOgRecord?.description) {
         currentDesc = postOgRecord.description;
       }
+    } else if (selectedJobDetails) {
+      currentTitle = `${selectedJobDetails.title} - Job Alert | Subi e-Sevai`;
+      currentDesc = selectedJobDetails.description || currentDesc;
+      const jobOgRecord = ogMetadata?.routes?.[[`job/${selectedJobDetails.slug || selectedJobDetails.id}`]] ||
+                          ogMetadata?.custom?.[selectedJobDetails.slug || selectedJobDetails.id];
+      if (jobOgRecord?.title) currentTitle = jobOgRecord.title;
+      if (jobOgRecord?.description) currentDesc = jobOgRecord.description;
     }
 
     // Set document title
@@ -4440,7 +4469,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                     {((job.apply_url && job.apply_url.trim() !== '' && job.apply_url.trim().toLowerCase() !== 'none') || (job.details_doc && job.details_doc.trim() !== '')) && (
                       <div style={{ display: 'flex', gap: '8px', width: '100%', marginTop: '4px' }}>
                         <button
-                          onClick={() => setSelectedJobDetails(job)}
+                          onClick={() => handleOpenJobDetails(job)}
                           className="premium-btn premium-btn-primary"
                           style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '11px', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
                         >
@@ -4448,7 +4477,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleWhatsAppShare(job.title, job.description, `/job/${job.id}`)}
+                          onClick={() => handleWhatsAppShare(job.title, job.description, `/job/${job.slug || job.id}`)}
                           className="premium-btn premium-btn-primary"
                           style={{ width: '42px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                           title="Share on WhatsApp"

@@ -105,6 +105,19 @@
       "destination": "/api/share?type=form&id=:id*"
     },
     {
+      "source": "/info/:id*",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": {
+            "re": ".*([fF]acebook|[tT]witter|[wW]hats[aA]pp|[lL]inked[iI]n|[tT]elegram|[sS]lack|[dD]iscord|[gG]oogle|[bB]ing|[yY]andex|[pP]interest).*"
+          }
+        }
+      ],
+      "destination": "/api/share?type=info&id=:id*"
+    },
+    {
       "source": "/accessories/:id*",
       "has": [
         {

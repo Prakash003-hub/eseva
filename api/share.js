@@ -233,7 +233,7 @@ export default async function handler(req, res) {
     redirectPath = `/user${queryString ? `?${queryString}` : ''}`;
   } else if (type === 'home') {
     redirectPath = '/';
-  } else if (['post', 'form', 'job', 'product', 'accessories'].includes(type)) {
+  } else if (['post', 'form', 'job', 'product', 'accessories', 'info'].includes(type)) {
     redirectPath = `/user`;
   }
 
@@ -250,7 +250,7 @@ export default async function handler(req, res) {
     const targetId = (id || req.query.formId || req.query.jobId || req.query.postId || req.query.productId || req.query.id || '').toString().trim().toLowerCase();
     const pageTargetPath = type === 'home'
       ? '/'
-      : (['post', 'form', 'job'].includes(type) ? `/${type}/${id}` : '');
+      : (['post', 'form', 'job', 'info'].includes(type) ? `/${type}/${id}` : '');
 
     let customRedirect = null;
     const pageOgRecord = findMatchingOgRecord(ogConfig, pageTargetPath || targetId) || (pageTargetPath ? resolveOgRecordForTarget(ogConfig, pageTargetPath) : null);
@@ -270,6 +270,15 @@ export default async function handler(req, res) {
       localItems = mockData.forms || [];
     } else if (type === 'job') {
       localItems = defaultMockJobs;
+    } else if (type === 'info') {
+      try {
+        const infoConfigPath = path.join(process.cwd(), 'public/data/infoItems.json');
+        if (fs.existsSync(infoConfigPath)) {
+          localItems = JSON.parse(fs.readFileSync(infoConfigPath, 'utf8'));
+        }
+      } catch (e) {
+        console.error('Failed to read infoItems.json in api/share:', e);
+      }
     } else if (type === 'product' || type === 'accessories') {
       localItems = defaultMockProducts;
     }
@@ -277,14 +286,17 @@ export default async function handler(req, res) {
     let item = null;
     if (type === 'product' || type === 'accessories') {
       item = localItems.find((x) => String(x.ProductID) === String(id));
-    } else if (['post', 'form', 'job'].includes(type)) {
-      item = localItems.find((x) => String(x.id) === String(id));
+    } else if (['post', 'form', 'job', 'info'].includes(type)) {
+      item = localItems.find((x) => String(x.id) === String(id) || (x.slug && String(x.slug) === String(id)));
     }
 
     if (item) {
       if (type === 'product' || type === 'accessories') {
         title = item.ProductName || `${item.Brand} ${item.ModelName} (${item.Category})`;
         description = `Price: ₹${item.Price} | Category: ${item.Category} | Brand: ${item.Brand} ${item.ModelName ? `- ${item.ModelName}` : ''}`;
+      } else if (type === 'info') {
+        title = item.title || title;
+        description = item.subtitle || item.description || description;
       } else {
         title = item.title || title;
         description = item.description || description;

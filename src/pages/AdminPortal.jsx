@@ -106,6 +106,7 @@ import {
   Bell
 } from 'lucide-react';
 import ChatbotFlowManager from '../components/admin/ChatbotFlowManager';
+import { slugifyTitle } from '../utils/jobSlugs';
 
 const safeJsonParse = (str, fallback = []) => {
   if (!str) return fallback;
@@ -452,6 +453,7 @@ export default function AdminPortal() {
   const [editingJobId, setEditingJobId] = useState(null);
   const [jobForm, setJobForm] = useState({
     title: '',
+    slug: '',
     description: '',
     start_date: '',
     end_date: '',
@@ -494,6 +496,19 @@ export default function AdminPortal() {
     }
   };
 
+  const handleJumpToOgSet = (targetPath, title = '', desc = '') => {
+    setActiveTab('settings');
+    setOgCustomPath(targetPath);
+    if (title) setOgTitle(title);
+    if (desc) setOgDescription(desc);
+    setTimeout(() => {
+      const el = document.getElementById('og-image-uploader-section');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 120);
+  };
+
   const handleJobSubmit = async (e) => {
     e.preventDefault();
     if (!jobForm.title.trim()) {
@@ -511,6 +526,7 @@ export default function AdminPortal() {
       setEditingJobId(null);
       setJobForm({
         title: '',
+        slug: '',
         description: '',
         start_date: '',
         end_date: '',
@@ -532,6 +548,7 @@ export default function AdminPortal() {
     setEditingJobId(job.id);
     setJobForm({
       title: job.title || '',
+      slug: job.slug || '',
       description: job.description || '',
       start_date: job.start_date || '',
       end_date: job.end_date || '',
@@ -5599,6 +5616,43 @@ export default function AdminPortal() {
                       <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0 0 6px 0', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
                         {job.description}
                       </p>
+
+                      <div style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '6px',
+                        padding: '2px 8px',
+                        margin: '4px 0'
+                      }}>
+                        <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', fontFamily: 'monospace' }}>
+                          /job/{job.slug || job.id}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const fullUrl = `${window.location.origin}/job/${job.slug || job.id}`;
+                            navigator.clipboard.writeText(fullUrl);
+                            alert(`Copied individual job link:
+${fullUrl}`);
+                          }}
+                          title="Copy full link"
+                          style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '1px', color: '#64748b', display: 'flex' }}
+                        >
+                          <Copy size={12} />
+                        </button>
+                        <a
+                          href={`/job/${job.slug || job.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open individual job page"
+                          style={{ color: '#0369a1', display: 'flex', alignItems: 'center' }}
+                        >
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
                       {job.end_date && (
                         <span style={{ fontSize: '0.7rem', color: '#ef4444', fontWeight: 'bold' }}>
                           End: {formatDate(job.end_date)}
@@ -5606,7 +5660,30 @@ export default function AdminPortal() {
                       )}
                     </div>
 
-                    <div style={{ display: 'flex', gap: '6px' }}>
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        onClick={() => handleJumpToOgSet(`/job/${job.slug || job.id}`, job.title, job.description)}
+                        className="premium-btn"
+                        style={{
+                          padding: '4px 8px',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          background: (ogSavedList[`job/${job.slug || job.id}`] || ogSavedList[`job/${job.id}`]) ? '#ecfdf5' : '#eff6ff',
+                          color: (ogSavedList[`job/${job.slug || job.id}`] || ogSavedList[`job/${job.id}`]) ? '#047857' : '#1d4ed8',
+                          border: (ogSavedList[`job/${job.slug || job.id}`] || ogSavedList[`job/${job.id}`]) ? '1px solid #a7f3d0' : '1px solid #bfdbfe',
+                          borderRadius: '6px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          cursor: 'pointer',
+                          height: '32px'
+                        }}
+                        title="Set OG Image for this job"
+                      >
+                        <ImageIcon size={13} />
+                        <span>{(ogSavedList[`job/${job.slug || job.id}`] || ogSavedList[`job/${job.id}`]) ? '✅ OG' : 'Set OG'}</span>
+                      </button>
                       <button
                         onClick={() => startEditJob(job)}
                         className="premium-btn premium-btn-secondary"
@@ -6936,7 +7013,7 @@ export default function AdminPortal() {
                 </div>
 
                 {/* OG Image Upload - Path to Slug Local Dev Manager */}
-                <div className="premium-input-group" style={{ margin: 0, borderTop: '1px solid var(--border-light)', paddingTop: '20px' }}>
+                <div id="og-image-uploader-section" className="premium-input-group" style={{ margin: 0, borderTop: '1px solid var(--border-light)', paddingTop: '20px' }}>
                   <label className="premium-label" style={{ marginBottom: '4px', fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-light-main)' }}>
                     Open Graph (OG) Image Upload (Local Dev Only)
                   </label>
@@ -6968,11 +7045,40 @@ export default function AdminPortal() {
                         className="premium-input"
                         style={{ padding: '10px 12px', border: '1px solid var(--border-light)', borderRadius: '8px', fontSize: '0.85rem', width: '100%', fontWeight: '600', color: 'var(--primary)' }}
                       />
-                      <span style={{ fontSize: '0.7rem', color: 'var(--text-light-muted)' }}>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-light-muted)', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         Quick Select: {' '}
+                        <select 
+                          value={ogCustomPath.startsWith('/job/') ? ogCustomPath : ''} 
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setOgCustomPath(e.target.value);
+                              const selectedJob = jobs.find(j => `/job/${j.slug || j.id}` === e.target.value || `/job/${j.id}` === e.target.value);
+                              if (selectedJob) {
+                                if (selectedJob.title) setOgTitle(selectedJob.title);
+                                if (selectedJob.description) setOgDescription(selectedJob.description);
+                              }
+                            }
+                          }}
+                          style={{
+                            padding: '2px 8px',
+                            fontSize: '0.72rem',
+                            borderRadius: '4px',
+                            border: '1px solid #7dd3fc',
+                            background: '#e0f2fe',
+                            color: '#0369a1',
+                            fontWeight: '700',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <option value="">💼 Select Individual Job Path ({jobs.length} jobs)...</option>
+                          {jobs.map(j => (
+                            <option key={j.id} value={`/job/${j.slug || j.id}`}>
+                              /job/{j.slug || j.id} ({j.title.slice(0, 35)})
+                            </option>
+                          ))}
+                        </select>
                         <button type="button" onClick={() => setOgCustomPath('/form/form-slzjghgr')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/form/[slug]</button> {' '}
                         <button type="button" onClick={() => setOgCustomPath('/post/post-101')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/post/[slug]</button> {' '}
-                        <button type="button" onClick={() => setOgCustomPath('/job/job-202')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/job/[slug]</button> {' '}
                         <button type="button" onClick={() => setOgCustomPath('/')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/ (Default Fallback)</button>
                       </span>
                     </div>

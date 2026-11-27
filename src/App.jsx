@@ -265,7 +265,9 @@ function PortalLayout() {
   const rawTab = searchParams.get('tab');
   const activeTab = isAdmin
     ? (['posts', 'forms', 'users', 'jobs', 'products', 'announcements', 'settings', 'og', 'chatbot'].includes(rawTab) ? rawTab : 'posts')
-    : (['home', 'apply', 'jobs', 'info', 'status'].includes(rawTab) ? rawTab : 'home');
+    : (rawTab && ['home', 'apply', 'jobs', 'info', 'status'].includes(rawTab)
+        ? rawTab
+        : (location.pathname.toLowerCase().startsWith('/job') ? 'jobs' : (location.pathname.toLowerCase().startsWith('/info') ? 'info' : (location.pathname.toLowerCase().startsWith('/form') ? 'apply' : 'home'))));
 
   // Notification center state
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
@@ -488,6 +490,9 @@ function PortalLayout() {
               <Route path="/admin/chatbot" element={<Navigate to="/tnkpadmin?tab=chatbot" replace />} />
               <Route path="/admin/og-generator" element={<OgGenerator systemSettings={systemSettings} />} />
               <Route path="/form/:formId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
+              <Route path="/info/:infoId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
+              <Route path="/job" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
+              <Route path="/jobs" element={<Navigate to="/job" replace />} />
               <Route path="/job/:jobId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
               <Route path="/post/:postId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
               <Route path="/product/:productId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />

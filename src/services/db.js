@@ -6,6 +6,9 @@
 
 import mockData from '../data.json';
 import defaultFooterShowcase from '../config/footerShowcase.json';
+import defaultJobDetailsAd from '../config/jobDetailsAd.json';
+import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
+import defaultInfoItems from '../config/infoItems.json';
 
 
 // Get Google Apps Script Web App URL from Environment Variables
@@ -862,6 +865,172 @@ export const saveFooterShowcaseImages = async (images) => {
   return { success: true, fileSaved };
 };
 
+// --- JOB DETAILS 5S INTERSTITIAL AD SERVICE ---
+export const getJobDetailsAds = async () => {
+  try {
+    if (typeof window !== 'undefined') {
+      const local = localStorage.getItem('mock_job_details_ads');
+      if (local) {
+        try {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
+    }
+    try {
+      const res = await fetch('/api/job-ad');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+          return json.data;
+        }
+      }
+    } catch (e) {}
+
+    return defaultJobDetailsAd || [];
+  } catch (err) {
+    console.error("Error in getJobDetailsAds:", err);
+    return defaultJobDetailsAd || [];
+  }
+};
+
+export const saveJobDetailsAds = async (ads) => {
+  let fileSaved = false;
+  try {
+    const res = await fetch('/api/job-ad/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ads)
+    });
+    if (res.ok) {
+      fileSaved = true;
+    }
+  } catch (e) {
+    console.warn("Could not write to local jobDetailsAd.json via Vite middleware:", e);
+  }
+
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('mock_job_details_ads', JSON.stringify(ads));
+  }
+
+  try {
+    await updateSettings({ job_details_ads: ads });
+  } catch (e) {}
+
+  return { success: true, fileSaved };
+};
+
+
+// --- JOB DETAILS INNER CONTENT AD (16:9 Landscape) SERVICE ---
+export const getJobDetailsInnerAds = async () => {
+  try {
+    if (typeof window !== 'undefined') {
+      const local = localStorage.getItem('mock_job_details_inner_ads');
+      if (local) {
+        try {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
+    }
+    try {
+      const res = await fetch('/api/job-inner-ad');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+          return json.data;
+        }
+      }
+    } catch (e) {}
+
+    return defaultJobDetailsInnerAd || [];
+  } catch (err) {
+    console.error('Error in getJobDetailsInnerAds:', err);
+    return defaultJobDetailsInnerAd || [];
+  }
+};
+
+export const saveJobDetailsInnerAds = async (ads) => {
+  let fileSaved = false;
+  try {
+    const res = await fetch('/api/job-inner-ad/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ads)
+    });
+    if (res.ok) {
+      fileSaved = true;
+    }
+  } catch (e) {
+    console.warn('Could not write to local jobDetailsInnerAd.json via Vite middleware:', e);
+  }
+
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('mock_job_details_inner_ads', JSON.stringify(ads));
+  }
+
+  try {
+    await updateSettings({ job_details_inner_ads: ads });
+  } catch (e) {}
+
+  return { success: true, fileSaved };
+};
+
+// --- INFO ITEMS SERVICE (Stored in frontend files: infoItems.json) ---
+export const getInfoItems = async () => {
+  try {
+    if (typeof window !== 'undefined') {
+      const local = localStorage.getItem('mock_info_items');
+      if (local) {
+        try {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
+    }
+    try {
+      const res = await fetch('/api/info-items');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.data) && json.data.length > 0) {
+          return json.data;
+        }
+      }
+    } catch (e) {}
+
+    return defaultInfoItems || [];
+  } catch (err) {
+    console.error("Error in getInfoItems:", err);
+    return defaultInfoItems || [];
+  }
+};
+
+export const saveInfoItems = async (items) => {
+  let fileSaved = false;
+  try {
+    const res = await fetch('/api/info-items/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(items)
+    });
+    if (res.ok) {
+      fileSaved = true;
+    }
+  } catch (e) {
+    console.warn("Could not write to local infoItems.json via Vite middleware:", e);
+  }
+
+  if (typeof window !== 'undefined') {
+    localStorage.setItem('mock_info_items', JSON.stringify(items));
+  }
+
+  try {
+    await updateSettings({ info_items: items });
+  } catch (e) {}
+
+  return { success: true, fileSaved };
+};
+
 // --- ANNOUNCEMENTS SERVICE ---
 export const getAnnouncements = async () => {
   try {
@@ -1573,6 +1742,8 @@ Official Website$https://www.tnpsc.gov.in/
       return {
         admin_email: "",
         footer_showcase_images: defaultFooterShowcase,
+        job_details_ads: defaultJobDetailsAd,
+        info_items: defaultInfoItems,
         ...saved
       };
     }
@@ -1581,6 +1752,8 @@ Official Website$https://www.tnpsc.gov.in/
       const currentSettings = JSON.parse(localStorage.getItem('mock_settings') || '{}');
       const mergedSettings = {
         footer_showcase_images: defaultFooterShowcase,
+        job_details_ads: defaultJobDetailsAd,
+        info_items: defaultInfoItems,
         ...currentSettings,
         ...payload.payload
       };

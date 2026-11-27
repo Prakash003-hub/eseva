@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import defaultCoverImg from '../assets/default-cover.jpg';
 import defaultFooterShowcase from '../config/footerShowcase.json';
+import defaultJobDetailsAd from '../config/jobDetailsAd.json';
+import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
+import defaultChatbotAds from '../config/chatbotAds.json';
+import defaultInfoItems from '../config/infoItems.json';
 import { useSearchParams } from 'react-router-dom';
 import { 
   getPosts, 
@@ -28,6 +32,10 @@ import {
   getSettings,
   updateSettings,
   saveFooterShowcaseImages,
+  getJobDetailsAds,
+  saveJobDetailsAds,
+  getJobDetailsInnerAds,
+  saveJobDetailsInnerAds,
   uploadFormImage,
   uploadFileToDrive,
   verifyAdminLogin,
@@ -55,7 +63,9 @@ import {
   deleteJob,
   uploadJobImage,
   getJobScriptUrl,
-  setJobScriptUrl
+  setJobScriptUrl,
+  getInfoItems,
+  saveInfoItems
 } from '../services/db';
 import { normalizeOgTargetPath, parseOgConfig } from '../utils/og.js';
 import { 
@@ -89,7 +99,11 @@ import {
   Megaphone,
   Briefcase,
   Package,
-  Bot
+  Bot,
+  Clock,
+  Info,
+  Code,
+  Bell
 } from 'lucide-react';
 import ChatbotFlowManager from '../components/admin/ChatbotFlowManager';
 
@@ -530,6 +544,32 @@ export default function AdminPortal() {
     });
   };
 
+  const handleDeleteJob = async (jobId) => {
+    if (!window.confirm('Are you sure you want to delete this job alert?')) return;
+    try {
+      await deleteJob(jobId);
+      setJobs(prev => prev.filter(j => j.id !== jobId));
+      if (editingJobId === jobId) {
+        setEditingJobId(null);
+        setJobForm({
+          title: '',
+          description: '',
+          start_date: '',
+          end_date: '',
+          img_url: '',
+          apply_url: '',
+          button_name: '',
+          details_doc: '',
+          coming_soon: false,
+          order_index: 0
+        });
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Failed to delete job alert.');
+    }
+  };
+
   // Accessories & Tempered Glass States
   const [products, setProducts] = useState([]);
   const [temperedGlassList, setTemperedGlassList] = useState([]);
@@ -640,6 +680,49 @@ export default function AdminPortal() {
   const [newShowcaseItem, setNewShowcaseItem] = useState({ title: '', subtitle: '', image: '', link: '' });
   const [isUploadingShowcaseImg, setIsUploadingShowcaseImg] = useState(false);
   const [isSavingShowcase, setIsSavingShowcase] = useState(false);
+
+  // Info Hub State (Stored in src/config/infoItems.json)
+  const [infoHubList, setInfoHubList] = useState(() => defaultInfoItems || []);
+  const [infoHubSearch, setInfoHubSearch] = useState('');
+  const [infoHubCategoryFilter, setInfoHubCategoryFilter] = useState('All');
+  const [editingInfoHubItem, setEditingInfoHubItem] = useState(null);
+  const [infoEditorTab, setInfoEditorTab] = useState('visual'); // 'visual' | 'json' | 'preview'
+  const [infoContentRawJson, setInfoContentRawJson] = useState('');
+  const [infoJsonError, setInfoJsonError] = useState(null);
+  const [isSavingInfoHub, setIsSavingInfoHub] = useState(false);
+
+  // Job Details 5s Ad State (Frontend stored in jobDetailsAd.json)
+  const [adSubTab, setAdSubTab] = useState('job-popup'); // 'job-popup' (9:16) | 'job-inner' (16:9)
+  const [jobAds, setJobAds] = useState(() => defaultJobDetailsAd || []);
+  const [jobInnerAds, setJobInnerAds] = useState(() => defaultJobDetailsInnerAd || []);
+  const [chatbotAdsList, setChatbotAdsList] = useState(() => defaultChatbotAds || []);
+  const [jobInnerAdForm, setJobInnerAdForm] = useState({
+    id: '',
+    title: '',
+    imageUrl: '',
+    targetUrl: '',
+    buttonText: 'Apply via Subi e-Sevai / வாட்ஸ்அப் உதவி',
+    enabled: true,
+    aspectRatio: '16:9'
+  });
+  const [editingJobInnerAdId, setEditingJobInnerAdId] = useState(null);
+  const [isUploadingInnerAdImg, setIsUploadingInnerAdImg] = useState(false);
+  const [isSavingInnerAds, setIsSavingInnerAds] = useState(false);
+  const [jobAdForm, setJobAdForm] = useState({
+    id: '',
+    title: '',
+    imageUrl: '',
+    targetUrl: '',
+    enabled: true,
+    watchSeconds: 5,
+    waitSeconds: 3
+  });
+  const [editingJobAdId, setEditingJobAdId] = useState(null);
+  const [isUploadingJobAdImg, setIsUploadingJobAdImg] = useState(false);
+  const [isSavingJobAds, setIsSavingJobAds] = useState(false);
+  const [previewJobAd, setPreviewJobAd] = useState(null);
+  const [previewWaitCount, setPreviewWaitCount] = useState(0);
+  const [previewProgress, setPreviewProgress] = useState(0);
 
   const [settings, setSettings] = useState({ 
     admin_email: '', 
@@ -765,6 +848,12 @@ export default function AdminPortal() {
         if (announcementsData) setAnnouncements(announcementsData);
         setProducts(productsData || []);
         setTemperedGlassList(tgData || []);
+        getJobDetailsAds().then(jAds => {
+          if (Array.isArray(jAds) && jAds.length > 0) setJobAds(jAds);
+        }).catch(err => console.warn("Could not load job ads:", err));
+        getJobDetailsInnerAds().then(iAds => {
+          if (Array.isArray(iAds) && iAds.length > 0) setJobInnerAds(iAds);
+        }).catch(err => console.warn("Could not load inner job ads:", err));
       } catch (err) {
         console.error("Initial data load error:", err);
       }
@@ -2208,7 +2297,2719 @@ export default function AdminPortal() {
     </div>
   );
 
-  if (!isAuth) {
+
+  // --- JOB DETAILS INNER CONTENT AD (16:9 Landscape) HANDLERS ---
+  const handleInnerAdImageUpload = async (file) => {
+    if (!file) return;
+    setIsUploadingInnerAdImg(true);
+    try {
+      const base64Data = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+
+      if (!base64Data) throw new Error("Could not read image file.");
+
+      let localImagePath = '';
+      try {
+        const resp = await fetch('/api/job-inner-ad/upload-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image: base64Data, fileName: file.name })
+        });
+        if (resp.ok) {
+          const resJson = await resp.json();
+          if (resJson.success && resJson.imagePath) localImagePath = resJson.imagePath;
+        }
+      } catch (err) {
+        console.warn("Could not save to /api/job-inner-ad/upload-image, fallback to data URL:", err);
+      }
+
+      const finalUrl = localImagePath || base64Data;
+      setJobInnerAdForm(prev => ({ ...prev, imageUrl: finalUrl }));
+    } catch (err) {
+      console.error("Job inner ad image upload error:", err);
+      alert("Failed to process image: " + err.message);
+    } finally {
+      setIsUploadingInnerAdImg(false);
+    }
+  };
+
+  const persistJobInnerAds = async (items) => {
+    setIsSavingInnerAds(true);
+    try {
+      await saveJobDetailsInnerAds(items);
+    } catch (err) {
+      console.error("Auto-persist inner job ads error:", err);
+    } finally {
+      setIsSavingInnerAds(false);
+    }
+  };
+
+  const handleSaveJobInnerAdEntry = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!jobInnerAdForm.imageUrl || !jobInnerAdForm.imageUrl.trim()) {
+      alert("Please upload an image or provide an image URL for the 16:9 inner ad.");
+      return;
+    }
+
+    let updated;
+    if (editingJobInnerAdId) {
+      updated = jobInnerAds.map(item => item.id === editingJobInnerAdId ? {
+        ...item,
+        ...jobInnerAdForm,
+        id: editingJobInnerAdId,
+        aspectRatio: '16:9',
+        updatedAt: new Date().toISOString()
+      } : item);
+    } else {
+      const newEntry = {
+        ...jobInnerAdForm,
+        id: 'inner-ad-' + Date.now(),
+        aspectRatio: '16:9',
+        createdAt: new Date().toISOString()
+      };
+      updated = [newEntry, ...jobInnerAds];
+    }
+
+    setJobInnerAds(updated);
+    await persistJobInnerAds(updated);
+
+    setJobInnerAdForm({
+      id: '',
+      title: '',
+      imageUrl: '',
+      targetUrl: '',
+      buttonText: 'Apply via Subi e-Sevai / வாட்ஸ்அப் உதவி',
+      enabled: true,
+      aspectRatio: '16:9'
+    });
+    setEditingJobInnerAdId(null);
+    alert("✅ 16:9 Inner Content Ad saved successfully to jobDetailsInnerAd.json!");
+  };
+
+  const handleEditJobInnerAd = (ad) => {
+    setEditingJobInnerAdId(ad.id);
+    setJobInnerAdForm({
+      id: ad.id,
+      title: ad.title || '',
+      imageUrl: ad.imageUrl || '',
+      targetUrl: ad.targetUrl || '',
+      buttonText: ad.buttonText || 'Apply via Subi e-Sevai / வாட்ஸ்அப் உதவி',
+      enabled: ad.enabled !== false,
+      aspectRatio: '16:9'
+    });
+  };
+
+  const handleCancelJobInnerAdEdit = () => {
+    setEditingJobInnerAdId(null);
+    setJobInnerAdForm({
+      id: '',
+      title: '',
+      imageUrl: '',
+      targetUrl: '',
+      buttonText: 'Apply via Subi e-Sevai / வாட்ஸ்அப் உதவி',
+      enabled: true,
+      aspectRatio: '16:9'
+    });
+  };
+
+  const handleDeleteJobInnerAd = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this 16:9 Inner Content Ad?")) return;
+    const updated = jobInnerAds.filter(item => item.id !== id);
+    setJobInnerAds(updated);
+    await persistJobInnerAds(updated);
+    if (editingJobInnerAdId === id) handleCancelJobInnerAdEdit();
+  };
+
+  const handleToggleJobInnerAdStatus = async (id) => {
+    const updated = jobInnerAds.map(item => item.id === id ? { ...item, enabled: !item.enabled } : item);
+    setJobInnerAds(updated);
+    await persistJobInnerAds(updated);
+  };
+
+  const handleMoveJobInnerAd = async (index, dir) => {
+    const newIdx = index + dir;
+    if (newIdx < 0 || newIdx >= jobInnerAds.length) return;
+    const updated = [...jobInnerAds];
+    const temp = updated[index];
+    updated[index] = updated[newIdx];
+    updated[newIdx] = temp;
+    setJobInnerAds(updated);
+    await persistJobInnerAds(updated);
+  };
+
+  // --- JOB DETAILS 5S INTERSTITIAL AD HANDLERS (Frontend files: jobDetailsAd.json) ---
+  const handleJobAdImageUpload = async (file) => {
+    if (!file) return;
+    setIsUploadingJobAdImg(true);
+    try {
+      const base64Data = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (e) => resolve(e.target.result);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(file);
+      });
+
+      if (!base64Data) throw new Error("Could not read image file.");
+
+      let localImagePath = '';
+      try {
+        const resp = await fetch('/api/job-ad/upload-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            image: base64Data,
+            fileName: file.name
+          })
+        });
+        if (resp.ok) {
+          const resJson = await resp.json();
+          if (resJson.success && resJson.imagePath) {
+            localImagePath = resJson.imagePath;
+          }
+        }
+      } catch (err) {
+        console.warn("Could not save to /api/job-ad/upload-image, fallback to data URL:", err);
+      }
+
+      const finalUrl = localImagePath || base64Data;
+      setJobAdForm(prev => ({ ...prev, imageUrl: finalUrl }));
+    } catch (err) {
+      console.error("Job ad image upload error:", err);
+      alert("Failed to process image: " + err.message);
+    } finally {
+      setIsUploadingJobAdImg(false);
+    }
+  };
+
+  const persistJobAds = async (items) => {
+    setIsSavingJobAds(true);
+    try {
+      await saveJobDetailsAds(items);
+    } catch (err) {
+      console.error("Auto-persist job ads error:", err);
+    } finally {
+      setIsSavingJobAds(false);
+    }
+  };
+
+  const handleSaveJobAdEntry = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!jobAdForm.imageUrl || !jobAdForm.imageUrl.trim()) {
+      alert("Please upload an image or provide an image URL.");
+      return;
+    }
+
+    let updated;
+    if (editingJobAdId) {
+      updated = jobAds.map(item => item.id === editingJobAdId ? {
+        ...item,
+        title: jobAdForm.title.trim() || 'Job Details Announcement',
+        imageUrl: jobAdForm.imageUrl.trim(),
+        targetUrl: jobAdForm.targetUrl.trim(),
+        enabled: Boolean(jobAdForm.enabled),
+        watchSeconds: Math.max(1, parseInt(jobAdForm.watchSeconds, 10) || 5),
+        waitSeconds: Math.max(1, parseInt(jobAdForm.waitSeconds, 10) || 3)
+      } : item);
+      setEditingJobAdId(null);
+    } else {
+      const newItem = {
+        id: 'job-ad-' + Date.now(),
+        title: jobAdForm.title.trim() || 'Job Details Announcement',
+        imageUrl: jobAdForm.imageUrl.trim(),
+        targetUrl: jobAdForm.targetUrl.trim(),
+        enabled: Boolean(jobAdForm.enabled),
+        watchSeconds: Math.max(1, parseInt(jobAdForm.watchSeconds, 10) || 5),
+        waitSeconds: Math.max(1, parseInt(jobAdForm.waitSeconds, 10) || 3),
+        createdAt: new Date().toISOString()
+      };
+      updated = [newItem, ...jobAds];
+    }
+
+    setJobAds(updated);
+    setJobAdForm({
+      id: '',
+      title: '',
+      imageUrl: '',
+      targetUrl: '',
+      enabled: true,
+      watchSeconds: 5,
+      waitSeconds: 3
+    });
+    await persistJobAds(updated);
+    alert("✅ Ad entry successfully saved to frontend folder (jobDetailsAd.json)!");
+  };
+
+  const handleEditJobAd = (ad) => {
+    setEditingJobAdId(ad.id);
+    setJobAdForm({
+      id: ad.id,
+      title: ad.title || '',
+      imageUrl: ad.imageUrl || '',
+      targetUrl: ad.targetUrl || '',
+      enabled: ad.enabled !== false,
+      watchSeconds: ad.watchSeconds || 5,
+      waitSeconds: ad.waitSeconds || 3
+    });
+    const formElem = document.getElementById('job-ad-form-card');
+    if (formElem) formElem.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleCancelJobAdEdit = () => {
+    setEditingJobAdId(null);
+    setJobAdForm({
+      id: '',
+      title: '',
+      imageUrl: '',
+      targetUrl: '',
+      enabled: true,
+      watchSeconds: 5,
+      waitSeconds: 3
+    });
+  };
+
+  const handleToggleJobAd = async (id) => {
+    const updated = jobAds.map(ad => ad.id === id ? { ...ad, enabled: !ad.enabled } : ad);
+    setJobAds(updated);
+    await persistJobAds(updated);
+  };
+  const handleToggleJobAdStatus = handleToggleJobAd;
+
+  const handleDeleteJobAd = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this ad entry?")) return;
+    const updated = jobAds.filter(ad => ad.id !== id);
+    setJobAds(updated);
+    if (editingJobAdId === id) handleCancelJobAdEdit();
+    await persistJobAds(updated);
+  };
+
+  const handleMoveJobAd = async (index, direction) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= jobAds.length) return;
+    const updated = [...jobAds];
+    const temp = updated[index];
+    updated[index] = updated[targetIdx];
+    updated[targetIdx] = temp;
+    setJobAds(updated);
+    await persistJobAds(updated);
+  };
+
+  const handleManualSaveJobAds = async () => {
+    setIsSavingJobAds(true);
+    try {
+      await saveJobDetailsAds(jobAds);
+      alert("✅ All Ad entries saved directly to frontend file (jobDetailsAd.json)!");
+    } catch (err) {
+      console.error(err);
+      alert("Failed to save ad entries: " + err.message);
+    } finally {
+      setIsSavingJobAds(false);
+    }
+  };
+
+  const handleTriggerPreviewJobAd = (ad) => {
+    setPreviewJobAd(ad);
+    setPreviewWaitCount(ad.waitSeconds || 3);
+  };
+
+  useEffect(() => {
+    if (!previewJobAd) return;
+    if (previewWaitCount <= 0) return;
+    const t = setInterval(() => {
+      setPreviewWaitCount(prev => {
+        if (prev <= 1) {
+          clearInterval(t);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [previewJobAd, previewWaitCount]);
+
+  const renderJobAdManager = () => {
+    return renderAdSetManager();
+  };
+
+  const renderAdSetManager = () => {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+        
+        {/* --- HERO HEADER BANNER --- */}
+        <div style={{
+          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.05) 100%)',
+          border: '1.5px solid rgba(16, 185, 129, 0.3)',
+          borderRadius: '16px',
+          padding: '18px 24px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '16px',
+          boxShadow: '0 2px 10px rgba(0,0,0,0.03)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div style={{
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
+              background: 'var(--primary)',
+              color: 'white',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)',
+              flexShrink: 0
+            }}>
+              <Megaphone size={24} />
+            </div>
+            <div>
+              <h2 style={{ margin: '0 0 4px 0', fontSize: '1.25rem', fontWeight: 800, color: '#0f172a' }}>
+                📢 Advertisement Set Manager (Ad-Set / விளம்பர அமைப்புகள்)
+              </h2>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569', lineHeight: '1.4' }}>
+                Central command for all 4 distinct advertisement placements. Each ad uses its own custom canvas ratio and stores directly in frontend config files.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleManualSaveJobAds}
+              disabled={isSavingJobAds}
+              className="premium-btn premium-btn-primary"
+              style={{ padding: '8px 16px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <Save size={14} /> Sync All Ad Files
+            </button>
+          </div>
+        </div>
+
+        {/* --- TOP 4 AD-SET SELECTOR CARDS (CLEAR AD-SET LIST OVERVIEW) --- */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+          
+          {/* Card 1: Job Details Popup (9:16 Portrait) */}
+          <div
+            onClick={() => setAdSubTab('job-popup')}
+            style={{
+              background: adSubTab === 'job-popup' ? '#f0fdf4' : 'white',
+              border: adSubTab === 'job-popup' ? '2.5px solid #10b981' : '1.5px solid #e2e8f0',
+              borderRadius: '14px',
+              padding: '14px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              boxShadow: adSubTab === 'job-popup' ? '0 4px 14px rgba(16, 185, 129, 0.18)' : '0 1px 3px rgba(0,0,0,0.03)',
+              transition: 'all 0.18s ease'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.2rem' }}>📱</span>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                    1. Job Details Popup
+                  </h4>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>5s Watch • 5s Auto-Close</span>
+                </div>
+              </div>
+              <span style={{
+                background: adSubTab === 'job-popup' ? '#10b981' : '#f1f5f9',
+                color: adSubTab === 'job-popup' ? 'white' : '#475569',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                padding: '2px 8px',
+                borderRadius: '999px'
+              }}>
+                9:16 Portrait
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '6px', borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: jobAds.some(a => a.enabled) ? '#16a34a' : '#94a3b8' }}>
+                {jobAds.filter(a => a.enabled).length} Active Ad
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: adSubTab === 'job-popup' ? '#059669' : '#64748b' }}>
+                {adSubTab === 'job-popup' ? '● Managing' : 'Select →'}
+              </span>
+            </div>
+          </div>
+
+          {/* Card 2: Job Inner Content Ad (16:9 Landscape) */}
+          <div
+            onClick={() => setAdSubTab('job-inner')}
+            style={{
+              background: adSubTab === 'job-inner' ? '#f0fdf4' : 'white',
+              border: adSubTab === 'job-inner' ? '2.5px solid #10b981' : '1.5px solid #e2e8f0',
+              borderRadius: '14px',
+              padding: '14px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              boxShadow: adSubTab === 'job-inner' ? '0 4px 14px rgba(16, 185, 129, 0.18)' : '0 1px 3px rgba(0,0,0,0.03)',
+              transition: 'all 0.18s ease'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.2rem' }}>🖼️</span>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                    2. Job Inner Content
+                  </h4>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Breaks between H1/H3</span>
+                </div>
+              </div>
+              <span style={{
+                background: adSubTab === 'job-inner' ? '#10b981' : '#f1f5f9',
+                color: adSubTab === 'job-inner' ? 'white' : '#475569',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                padding: '2px 8px',
+                borderRadius: '999px'
+              }}>
+                16:9 Landscape
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '6px', borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: jobInnerAds.some(a => a.enabled) ? '#16a34a' : '#94a3b8' }}>
+                {jobInnerAds.filter(a => a.enabled).length} Active Ad
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: adSubTab === 'job-inner' ? '#059669' : '#64748b' }}>
+                {adSubTab === 'job-inner' ? '● Managing' : 'Select →'}
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Chatbot Dialogue Ads */}
+          <div
+            onClick={() => setAdSubTab('chatbot')}
+            style={{
+              background: adSubTab === 'chatbot' ? '#f0fdf4' : 'white',
+              border: adSubTab === 'chatbot' ? '2.5px solid #10b981' : '1.5px solid #e2e8f0',
+              borderRadius: '14px',
+              padding: '14px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              boxShadow: adSubTab === 'chatbot' ? '0 4px 14px rgba(16, 185, 129, 0.18)' : '0 1px 3px rgba(0,0,0,0.03)',
+              transition: 'all 0.18s ease'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.2rem' }}>💬</span>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                    3. Chatbot Ads
+                  </h4>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>In-Chat Dialogue Cards</span>
+                </div>
+              </div>
+              <span style={{
+                background: adSubTab === 'chatbot' ? '#10b981' : '#f1f5f9',
+                color: adSubTab === 'chatbot' ? 'white' : '#475569',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                padding: '2px 8px',
+                borderRadius: '999px'
+              }}>
+                Chatbot Cards
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '6px', borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#16a34a' }}>
+                {chatbotAdsList.length} Cards Loaded
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: adSubTab === 'chatbot' ? '#059669' : '#64748b' }}>
+                {adSubTab === 'chatbot' ? '● Managing' : 'Select →'}
+              </span>
+            </div>
+          </div>
+
+          {/* Card 4: Footer Showcase Ads (1:1 Square) */}
+          <div
+            onClick={() => setAdSubTab('footer')}
+            style={{
+              background: adSubTab === 'footer' ? '#f0fdf4' : 'white',
+              border: adSubTab === 'footer' ? '2.5px solid #10b981' : '1.5px solid #e2e8f0',
+              borderRadius: '14px',
+              padding: '14px',
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+              boxShadow: adSubTab === 'footer' ? '0 4px 14px rgba(16, 185, 129, 0.18)' : '0 1px 3px rgba(0,0,0,0.03)',
+              transition: 'all 0.18s ease'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '1.2rem' }}>⏹️</span>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                    4. Footer Showcase Ads
+                  </h4>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Footer 1:1 Carousel</span>
+                </div>
+              </div>
+              <span style={{
+                background: adSubTab === 'footer' ? '#10b981' : '#f1f5f9',
+                color: adSubTab === 'footer' ? 'white' : '#475569',
+                fontSize: '0.68rem',
+                fontWeight: 800,
+                padding: '2px 8px',
+                borderRadius: '999px'
+              }}>
+                1:1 Square
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 'auto', paddingTop: '6px', borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#16a34a' }}>
+                {showcaseItems.length} Images Configured
+              </span>
+              <span style={{ fontSize: '0.72rem', fontWeight: 800, color: adSubTab === 'footer' ? '#059669' : '#64748b' }}>
+                {adSubTab === 'footer' ? '● Managing' : 'Select →'}
+              </span>
+            </div>
+          </div>
+
+        </div>
+
+        {/* --- ACTIVE AD-SET PANEL: 1. JOB DETAILS POPUP (9:16 PORTRAIT) --- */}
+        {adSubTab === 'job-popup' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{
+              background: '#f8fafc',
+              border: '1.5px solid #cbd5e1',
+              borderRadius: '12px',
+              padding: '12px 18px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px'
+            }}>
+              <div>
+                <h4 style={{ margin: '0 0 2px 0', fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  📱 Managing Ad-Set #1: Job Details Interstitial Popup (9:16 Portrait Canvas)
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
+                  Displays after 5 seconds of viewing job details. Features top 5s progress bar and auto-close timer. Tapping the image opens the target URL.
+                </p>
+              </div>
+              <span style={{ background: '#dcfce7', color: '#15803d', fontWeight: 800, fontSize: '0.75rem', padding: '3px 10px', borderRadius: '6px' }}>
+                Stored in: jobDetailsAd.json
+              </span>
+            </div>
+
+            {/* Desktop Grid 2: Left Form, Right List */}
+            <div className="desktop-grid-2">
+              {/* Form */}
+              <div className="premium-card" style={{ padding: '22px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
+                <h4 style={{ margin: '0 0 16px 0', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                  {editingJobAdId ? 'Edit 9:16 Popup Ad' : 'Add New 9:16 Popup Ad'}
+                </h4>
+
+                <form onSubmit={handleSaveJobAdEntry} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      Campaign / Ad Title *
+                    </label>
+                    <input
+                      type="text"
+                      value={jobAdForm.title}
+                      onChange={(e) => setJobAdForm({ ...jobAdForm, title: e.target.value })}
+                      placeholder="e.g. SUBI Mobile Service - Repair | Service | Support"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
+                      <span>9:16 Portrait Image URL *</span>
+                      {isUploadingJobAdImg && <span style={{ color: 'var(--primary)', fontWeight: 600 }}>Saving image...</span>}
+                    </label>
+
+                    <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                      <input
+                        type="text"
+                        value={jobAdForm.imageUrl}
+                        onChange={(e) => setJobAdForm({ ...jobAdForm, imageUrl: e.target.value })}
+                        placeholder="/banners/subi_mobile_service_ad.jpg or full URL"
+                        className="premium-input"
+                        style={{ fontSize: '0.82rem', flex: 1, margin: 0 }}
+                        required
+                      />
+                      <label
+                        className="premium-btn premium-btn-secondary"
+                        style={{ padding: '8px 12px', fontSize: '0.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', margin: 0 }}
+                      >
+                        <Upload size={14} /> Upload File
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => e.target.files?.[0] && handleJobAdImageUpload(e.target.files[0])}
+                        />
+                      </label>
+                    </div>
+
+                    {/* 9:16 Presets */}
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b', alignSelf: 'center' }}>Presets:</span>
+                      {[
+                        { name: '📱 9:16 Mobile Service Ad', path: '/banners/subi_mobile_service_ad.jpg' },
+                        { name: '📱 9:16 Job Details Ad', path: '/banners/job_details_ad_9_16.jpg' }
+                      ].map(p => (
+                        <button
+                          key={p.path}
+                          type="button"
+                          onClick={() => setJobAdForm(prev => ({ ...prev, imageUrl: p.path }))}
+                          style={{
+                            background: jobAdForm.imageUrl === p.path ? '#dcfce7' : '#f1f5f9',
+                            border: jobAdForm.imageUrl === p.path ? '1px solid #86efac' : '1px solid #cbd5e1',
+                            color: jobAdForm.imageUrl === p.path ? '#15803d' : '#475569',
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 9:16 Phone Mockup Preview Box */}
+                    {jobAdForm.imageUrl && (
+                      <div style={{
+                        border: '1.5px solid #cbd5e1',
+                        borderRadius: '16px',
+                        padding: '12px',
+                        background: '#0f172a',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}>
+                        <div style={{
+                          position: 'relative',
+                          width: '140px',
+                          aspectRatio: '9 / 16',
+                          borderRadius: '16px',
+                          overflow: 'hidden',
+                          border: '2px solid rgba(255,255,255,0.2)',
+                          boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                          background: '#000'
+                        }}>
+                          {/* Mock top bar */}
+                          <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '4px', background: 'linear-gradient(90deg, #10b981, #059669)', zIndex: 10 }} />
+                          <div style={{ position: 'absolute', top: '6px', right: '6px', background: 'rgba(0,0,0,0.6)', color: 'white', fontSize: '0.55rem', fontWeight: 800, padding: '1px 5px', borderRadius: '999px', zIndex: 10 }}>
+                            5s | ✕
+                          </div>
+                          <img
+                            src={jobAdForm.imageUrl}
+                            alt="9:16 Canvas"
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        </div>
+                        <span style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 600 }}>
+                          9:16 Portrait Canvas Simulation
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      Target Destination Click URL *
+                    </label>
+                    <input
+                      type="text"
+                      value={jobAdForm.targetUrl}
+                      onChange={(e) => setJobAdForm({ ...jobAdForm, targetUrl: e.target.value })}
+                      placeholder="https://wa.me/919787973615 or /user?tab=apply"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                      required
+                    />
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setJobAdForm(prev => ({ ...prev, targetUrl: 'https://wa.me/919787973615?text=Hello%20Subi%20Mobile%20Service,%20I%20need%20service%20for%20my%20mobile' }))}
+                        style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', fontSize: '0.68rem', padding: '2px 8px', borderRadius: '6px', cursor: 'pointer' }}
+                      >
+                        WhatsApp Support
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setJobAdForm(prev => ({ ...prev, targetUrl: '/user?tab=apply' }))}
+                        style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', fontSize: '0.68rem', padding: '2px 8px', borderRadius: '6px', cursor: 'pointer' }}
+                      >
+                        Apply Tab (/user?tab=apply)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                    <div>
+                      <label className="premium-label" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
+                        Watch Delay (Sec)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="60"
+                        value={jobAdForm.watchSeconds}
+                        onChange={(e) => setJobAdForm({ ...jobAdForm, watchSeconds: parseInt(e.target.value, 10) || 5 })}
+                        className="premium-input"
+                        style={{ fontSize: '0.85rem' }}
+                      />
+                    </div>
+                    <div>
+                      <label className="premium-label" style={{ fontSize: '0.74rem', fontWeight: 700 }}>
+                        Auto-Close Timer (Sec)
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="30"
+                        value={jobAdForm.waitSeconds}
+                        onChange={(e) => setJobAdForm({ ...jobAdForm, waitSeconds: parseInt(e.target.value, 10) || 3 })}
+                        className="premium-input"
+                        style={{ fontSize: '0.85rem' }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0'
+                  }}>
+                    <div>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', display: 'block' }}>
+                        Activate 9:16 Popup Ad
+                      </span>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                        Triggers for citizens when viewing job alert details
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(jobAdForm.enabled)}
+                      onChange={(e) => setJobAdForm({ ...jobAdForm, enabled: e.target.checked })}
+                      style={{ width: '20px', height: '20px', cursor: 'pointer' }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                    <button
+                      type="submit"
+                      disabled={isSavingJobAds}
+                      className="premium-btn premium-btn-primary"
+                      style={{ flex: 1, padding: '12px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                    >
+                      <Save size={16} /> {editingJobAdId ? 'Update 9:16 Ad Entry' : 'Save 9:16 Ad Entry'}
+                    </button>
+                    {editingJobAdId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelJobAdEdit}
+                        className="premium-btn premium-btn-secondary"
+                        style={{ padding: '12px 18px', fontSize: '0.85rem' }}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
+
+              {/* Clear Admin Ad-Set List */}
+              <div className="premium-card" style={{ padding: '22px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                  <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                    Configured 9:16 Popup Ads ({jobAds.length})
+                  </h4>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                    9:16 Portrait Canvas
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {jobAds.map((ad, idx) => (
+                    <div
+                      key={ad.id || idx}
+                      style={{
+                        border: ad.enabled ? '1.5px solid #86efac' : '1px solid #e2e8f0',
+                        background: ad.enabled ? '#f0fdf4' : '#fafafa',
+                        borderRadius: '14px',
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+                        {/* 9:16 Portrait Thumbnail Preview */}
+                        <div style={{
+                          width: '60px',
+                          aspectRatio: '9 / 16',
+                          borderRadius: '10px',
+                          overflow: 'hidden',
+                          background: '#0f172a',
+                          flexShrink: 0,
+                          border: '1.5px solid #cbd5e1',
+                          position: 'relative',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
+                        }}>
+                          <img src={ad.imageUrl} alt={ad.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          <span style={{ position: 'absolute', bottom: '2px', left: '2px', background: 'rgba(0,0,0,0.7)', color: 'white', fontSize: '0.55rem', fontWeight: 800, padding: '1px 4px', borderRadius: '4px' }}>
+                            9:16
+                          </span>
+                        </div>
+
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                            <span style={{
+                              background: ad.enabled ? '#dcfce7' : '#f1f5f9',
+                              color: ad.enabled ? '#15803d' : '#64748b',
+                              fontSize: '0.65rem',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '4px'
+                            }}>
+                              {ad.enabled ? 'ACTIVE ON JOB DETAILS' : 'DISABLED'}
+                            </span>
+                            <span style={{ fontSize: '0.68rem', color: '#64748b' }}>
+                              ⏱️ {ad.watchSeconds || 5}s delay • {ad.waitSeconds || 3}s timer
+                            </span>
+                          </div>
+
+                          <h5 style={{ margin: '0 0 2px 0', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {ad.title}
+                          </h5>
+                          <p style={{ margin: 0, fontSize: '0.72rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            URL: {ad.targetUrl}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '10px' }}>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleJobAdStatus(ad.id)}
+                            style={{
+                              padding: '4px 10px',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              borderRadius: '6px',
+                              border: 'none',
+                              background: ad.enabled ? '#fef2f2' : '#f0fdf4',
+                              color: ad.enabled ? '#dc2626' : '#16a34a',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {ad.enabled ? 'Turn OFF' : 'Turn ON'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerPreviewJobAd(ad)}
+                            style={{
+                              padding: '4px 10px',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              borderRadius: '6px',
+                              border: '1px solid #cbd5e1',
+                              background: '#ffffff',
+                              color: '#0f172a',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              cursor: 'pointer'
+                            }}
+                          >
+                            <Eye size={12} /> Test Live 9:16 Ad
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveJobAd(idx, -1)}
+                            className="premium-btn premium-btn-secondary"
+                            style={{ width: '28px', height: '28px', padding: 0, opacity: idx === 0 ? 0.4 : 1 }}
+                            title="Move Up"
+                          >
+                            <ArrowUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === jobAds.length - 1}
+                            onClick={() => handleMoveJobAd(idx, 1)}
+                            className="premium-btn premium-btn-secondary"
+                            style={{ width: '28px', height: '28px', padding: 0, opacity: idx === jobAds.length - 1 ? 0.4 : 1 }}
+                            title="Move Down"
+                          >
+                            <ArrowDown size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEditJobAd(ad)}
+                            className="premium-btn premium-btn-secondary"
+                            style={{ width: '28px', height: '28px', padding: 0 }}
+                            title="Edit Ad"
+                          >
+                            <Edit size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteJobAd(ad.id)}
+                            className="premium-btn premium-btn-danger"
+                            style={{ width: '28px', height: '28px', padding: 0 }}
+                            title="Delete Ad"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* --- ACTIVE AD-SET PANEL: 2. JOB INNER CONTENT AD (16:9 LANDSCAPE) --- */}
+        {adSubTab === 'job-inner' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{
+              background: '#f8fafc',
+              border: '1.5px solid #cbd5e1',
+              borderRadius: '12px',
+              padding: '12px 18px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px'
+            }}>
+              <div>
+                <h4 style={{ margin: '0 0 2px 0', fontSize: '1rem', fontWeight: 800, color: '#0f172a' }}>
+                  🖼️ Managing Ad-Set #2: Job Details Inner Content Ad (16:9 Landscape Canvas)
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.78rem', color: '#64748b' }}>
+                  Breaks the job details description text to display this 16:9 banner between H1/H3 sections or at <code>---img---</code> / <code>---ad---</code> tags.
+                </p>
+              </div>
+              <span style={{ background: '#dcfce7', color: '#15803d', fontWeight: 800, fontSize: '0.75rem', padding: '3px 10px', borderRadius: '6px' }}>
+                Stored in: jobDetailsInnerAd.json
+              </span>
+            </div>
+
+            {/* Desktop Grid 2: Left Form, Right List */}
+            <div className="desktop-grid-2">
+              {/* Form */}
+              <div className="premium-card" style={{ padding: '22px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
+                <h4 style={{ margin: '0 0 16px 0', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                  {editingJobInnerAdId ? 'Edit 16:9 Inner Ad' : 'Add New 16:9 Inner Ad'}
+                </h4>
+
+                <form onSubmit={handleSaveJobInnerAdEntry} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      Campaign / Ad Title *
+                    </label>
+                    <input
+                      type="text"
+                      value={jobInnerAdForm.title}
+                      onChange={(e) => setJobInnerAdForm({ ...jobInnerAdForm, title: e.target.value })}
+                      placeholder="e.g. Subi e-Sevai Online Application Assistance"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700, display: 'flex', justifyContent: 'space-between' }}>
+                      <span>16:9 Landscape Image URL *</span>
+                      {isUploadingInnerAdImg && <span style={{ color: 'var(--primary)', fontWeight: 600 }}>Uploading image...</span>}
+                    </label>
+
+                    <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                      <input
+                        type="text"
+                        value={jobInnerAdForm.imageUrl}
+                        onChange={(e) => setJobInnerAdForm({ ...jobInnerAdForm, imageUrl: e.target.value })}
+                        placeholder="/banners/subi_esevai_banner.png or full URL"
+                        className="premium-input"
+                        style={{ fontSize: '0.82rem', flex: 1, margin: 0 }}
+                        required
+                      />
+                      <label
+                        className="premium-btn premium-btn-secondary"
+                        style={{ padding: '8px 12px', fontSize: '0.78rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap', margin: 0 }}
+                      >
+                        <Upload size={14} /> Upload File
+                        <input
+                          type="file"
+                          accept="image/*"
+                          style={{ display: 'none' }}
+                          onChange={(e) => e.target.files?.[0] && handleInnerAdImageUpload(e.target.files[0])}
+                        />
+                      </label>
+                    </div>
+
+                    {/* 16:9 Presets */}
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b', alignSelf: 'center' }}>Presets:</span>
+                      {[
+                        { name: 'Subi e-Sevai (16:9)', path: '/banners/subi_esevai_banner.png' },
+                        { name: 'PAN Card (16:9)', path: '/banners/subi_pancard_banner.png' },
+                        { name: 'Ration Card (16:9)', path: '/banners/subi_ration_banner.png' },
+                        { name: 'Voter ID (16:9)', path: '/banners/subi_voter_banner.png' }
+                      ].map(p => (
+                        <button
+                          key={p.path}
+                          type="button"
+                          onClick={() => setJobInnerAdForm(prev => ({ ...prev, imageUrl: p.path }))}
+                          style={{
+                            background: jobInnerAdForm.imageUrl === p.path ? '#dcfce7' : '#f1f5f9',
+                            border: jobInnerAdForm.imageUrl === p.path ? '1px solid #86efac' : '1px solid #cbd5e1',
+                            color: jobInnerAdForm.imageUrl === p.path ? '#15803d' : '#475569',
+                            fontSize: '0.68rem',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {p.name}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 16:9 Preview Box */}
+                    {jobInnerAdForm.imageUrl && (
+                      <div style={{
+                        position: 'relative',
+                        width: '100%',
+                        aspectRatio: '16 / 9',
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        border: '1.5px solid #cbd5e1',
+                        background: '#0f172a'
+                      }}>
+                        <img
+                          src={jobInnerAdForm.imageUrl}
+                          alt="16:9 Preview"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                        <span style={{ position: 'absolute', top: '8px', left: '8px', background: 'rgba(0,0,0,0.7)', color: '#34d399', fontSize: '0.65rem', fontWeight: 800, padding: '2px 8px', borderRadius: '4px' }}>
+                          16:9 Landscape Canvas
+                        </span>
+                        <div style={{ position: 'absolute', bottom: '8px', right: '8px', background: 'rgba(16,185,129,0.9)', color: 'white', fontSize: '0.65rem', fontWeight: 800, padding: '3px 8px', borderRadius: '6px' }}>
+                          {jobInnerAdForm.buttonText || 'Open Link'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      Target Destination Click URL *
+                    </label>
+                    <input
+                      type="text"
+                      value={jobInnerAdForm.targetUrl}
+                      onChange={(e) => setJobInnerAdForm({ ...jobInnerAdForm, targetUrl: e.target.value })}
+                      placeholder="https://wa.me/919787973615 or /user?tab=apply"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+                      Call-to-Action Button Text
+                    </label>
+                    <input
+                      type="text"
+                      value={jobInnerAdForm.buttonText}
+                      onChange={(e) => setJobInnerAdForm({ ...jobInnerAdForm, buttonText: e.target.value })}
+                      placeholder="Apply via Subi e-Sevai / வாட்ஸ்அப் உதவி"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0'
+                  }}>
+                    <div>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#1e293b', display: 'block' }}>
+                        Activate 16:9 Inner Ad
+                      </span>
+                      <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                        Appears inside job alert description between sections
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(jobInnerAdForm.enabled)}
+                      onChange={(e) => setJobInnerAdForm({ ...jobInnerAdForm, enabled: e.target.checked })}
+                      style={{ width: '20px', height: '20px', cursor: 'pointer' }}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
+                    <button
+                      type="submit"
+                      disabled={isSavingInnerAds}
+                      className="premium-btn premium-btn-primary"
+                      style={{ flex: 1, padding: '12px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                    >
+                      <Save size={16} /> {editingJobInnerAdId ? 'Update 16:9 Inner Ad' : 'Save 16:9 Inner Ad'}
+                    </button>
+                    {editingJobInnerAdId && (
+                      <button
+                        type="button"
+                        onClick={handleCancelJobInnerAdEdit}
+                        className="premium-btn premium-btn-secondary"
+                        style={{ padding: '12px 18px', fontSize: '0.85rem' }}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
+
+              {/* Clear Admin Ad-Set List */}
+              <div className="premium-card" style={{ padding: '22px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <h4 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                    Configured 16:9 Inner Ads ({jobInnerAds.length})
+                  </h4>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                    16:9 Landscape Canvas
+                  </span>
+                </div>
+
+                <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '10px', padding: '10px 14px', marginBottom: '14px', fontSize: '0.75rem', color: '#065f46', lineHeight: '1.4' }}>
+                  💡 <b>Content Break Usage:</b> Type <code>---img---</code> or <code>---ad---</code> inside the job text to insert this 16:9 ad at that exact break line. If no tag is used, it auto-breaks after H1/H3!
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {jobInnerAds.map((ad, idx) => (
+                    <div
+                      key={ad.id || idx}
+                      style={{
+                        border: ad.enabled ? '1.5px solid #86efac' : '1px solid #e2e8f0',
+                        background: ad.enabled ? '#f0fdf4' : '#fafafa',
+                        borderRadius: '14px',
+                        padding: '14px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.03)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+                        {/* 16:9 Landscape Thumbnail */}
+                        <div style={{
+                          width: '110px',
+                          aspectRatio: '16 / 9',
+                          borderRadius: '8px',
+                          overflow: 'hidden',
+                          background: '#0f172a',
+                          flexShrink: 0,
+                          border: '1.5px solid #cbd5e1',
+                          position: 'relative',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.1)'
+                        }}>
+                          <img src={ad.imageUrl} alt={ad.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          <span style={{ position: 'absolute', bottom: '2px', left: '2px', background: 'rgba(0,0,0,0.7)', color: 'white', fontSize: '0.55rem', fontWeight: 800, padding: '1px 4px', borderRadius: '4px' }}>
+                            16:9
+                          </span>
+                        </div>
+
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                            <span style={{
+                              background: ad.enabled ? '#dcfce7' : '#f1f5f9',
+                              color: ad.enabled ? '#15803d' : '#64748b',
+                              fontSize: '0.65rem',
+                              fontWeight: 800,
+                              padding: '2px 8px',
+                              borderRadius: '4px'
+                            }}>
+                              {ad.enabled ? 'ACTIVE IN CONTENT' : 'DISABLED'}
+                            </span>
+                          </div>
+
+                          <h5 style={{ margin: '0 0 2px 0', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {ad.title}
+                          </h5>
+                          <p style={{ margin: 0, fontSize: '0.72rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            URL: {ad.targetUrl}
+                          </p>
+                          {ad.buttonText && (
+                            <p style={{ margin: '2px 0 0 0', fontSize: '0.68rem', color: '#059669', fontWeight: 700 }}>
+                              Button: {ad.buttonText}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '10px' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleJobInnerAdStatus(ad.id)}
+                          style={{
+                            padding: '4px 10px',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            borderRadius: '6px',
+                            border: 'none',
+                            background: ad.enabled ? '#fef2f2' : '#f0fdf4',
+                            color: ad.enabled ? '#dc2626' : '#16a34a',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {ad.enabled ? 'Turn OFF' : 'Turn ON'}
+                        </button>
+
+                        <div style={{ display: 'flex', gap: '4px' }}>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveJobInnerAd(idx, -1)}
+                            className="premium-btn premium-btn-secondary"
+                            style={{ width: '28px', height: '28px', padding: 0, opacity: idx === 0 ? 0.4 : 1 }}
+                            title="Move Up"
+                          >
+                            <ArrowUp size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === jobInnerAds.length - 1}
+                            onClick={() => handleMoveJobInnerAd(idx, 1)}
+                            className="premium-btn premium-btn-secondary"
+                            style={{ width: '28px', height: '28px', padding: 0, opacity: idx === jobInnerAds.length - 1 ? 0.4 : 1 }}
+                            title="Move Down"
+                          >
+                            <ArrowDown size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEditJobInnerAd(ad)}
+                            className="premium-btn premium-btn-secondary"
+                            style={{ width: '28px', height: '28px', padding: 0 }}
+                            title="Edit Ad"
+                          >
+                            <Edit size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteJobInnerAd(ad.id)}
+                            className="premium-btn premium-btn-danger"
+                            style={{ width: '28px', height: '28px', padding: 0 }}
+                            title="Delete Ad"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* --- ACTIVE AD-SET PANEL: 3. CHATBOT ADS --- */}
+        {adSubTab === 'chatbot' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{
+              background: '#f8fafc',
+              border: '1.5px solid #cbd5e1',
+              borderRadius: '12px',
+              padding: '14px 20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              <div>
+                <h4 style={{ margin: '0 0 4px 0', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                  💬 Managing Ad-Set #3: WhatsApp Chatbot Dialogue Ads
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
+                  These banners and cards are embedded in automated chatbot responses. Stored in <code>src/config/chatbotAds.json</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('chatbot')}
+                className="premium-btn premium-btn-primary"
+                style={{ padding: '8px 16px', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: '6px' }}
+              >
+                <Bot size={15} /> Open Chatbot Flow Manager
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '14px' }}>
+              {chatbotAdsList.map((ad, idx) => (
+                <div key={ad.id || idx} className="premium-card" style={{ padding: '14px', borderRadius: '12px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {ad.image && (
+                    <div style={{ width: '100%', height: '110px', borderRadius: '8px', overflow: 'hidden', background: '#f1f5f9' }}>
+                      <img src={ad.image} alt={ad.title} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    </div>
+                  )}
+                  <div>
+                    <h5 style={{ margin: '0 0 2px 0', fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                      {ad.title}
+                    </h5>
+                    {ad.subtitle && (
+                      <p style={{ margin: 0, fontSize: '0.76rem', color: '#64748b' }}>
+                        {ad.subtitle}
+                      </p>
+                    )}
+                  </div>
+                  {ad.link && (
+                    <span style={{ fontSize: '0.72rem', color: '#2563eb', fontWeight: 600 }}>
+                      🔗 {ad.link}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* --- ACTIVE AD-SET PANEL: 4. FOOTER SHOWCASE ADS (1:1 SQUARE) --- */}
+        {adSubTab === 'footer' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div style={{
+              background: '#f8fafc',
+              border: '1.5px solid #cbd5e1',
+              borderRadius: '12px',
+              padding: '14px 20px',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '12px'
+            }}>
+              <div>
+                <h4 style={{ margin: '0 0 4px 0', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                  ⏹️ Managing Ad-Set #4: Footer Showcase Ads (1:1 Square Canvas)
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
+                  1:1 square ratio showcase cards displayed above the website footer. Images are auto-cropped to 1:1 on upload. Stored in <code>src/config/footerShowcase.json</code>.
+                </p>
+              </div>
+            </div>
+
+            {renderFooterShowcaseManager()}
+          </div>
+        )}
+
+        {/* --- ADMIN TEST / PREVIEW MODAL FOR 9:16 JOB DETAILS AD --- */}
+        {previewJobAd && (
+          <div
+            style={{
+              position: 'fixed',
+              top: 0, left: 0, right: 0, bottom: 0,
+              backgroundColor: 'rgba(15, 23, 42, 0.82)',
+              backdropFilter: 'blur(8px)',
+              WebkitBackdropFilter: 'blur(8px)',
+              zIndex: 9999999,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px'
+            }}
+            onClick={() => setPreviewJobAd(null)}
+          >
+            <div
+              onClick={(e) => {
+                e.stopPropagation();
+                if (previewJobAd.targetUrl) {
+                  window.open(previewJobAd.targetUrl, '_blank');
+                }
+              }}
+              style={{
+                position: 'relative',
+                width: 'min(90vw, calc(82vh * 9 / 16), 390px)',
+                aspectRatio: '9 / 16',
+                maxHeight: '82vh',
+                borderRadius: '24px',
+                overflow: 'hidden',
+                boxShadow: '0 25px 60px -10px rgba(0, 0, 0, 0.75)',
+                cursor: 'pointer',
+                background: '#0f172a',
+                display: 'flex',
+                flexDirection: 'column',
+                border: '2px solid rgba(255, 255, 255, 0.2)'
+              }}
+              title="Click image to test link opening"
+            >
+              {/* Top progress countdown */}
+              <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '5px', background: 'rgba(255,255,255,0.2)', zIndex: 10 }}>
+                <div style={{ height: '100%', width: (previewProgress || 0) + '%', background: 'linear-gradient(90deg, #10b981, #059669)' }} />
+              </div>
+
+              {/* Close Button */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewJobAd(null);
+                }}
+                style={{
+                  position: 'absolute',
+                  top: '12px',
+                  right: '12px',
+                  zIndex: 20,
+                  background: 'rgba(15, 23, 42, 0.75)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255, 255, 255, 0.25)',
+                  borderRadius: '999px',
+                  padding: '4px 10px',
+                  fontSize: '0.74rem',
+                  fontWeight: 800,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  cursor: 'pointer',
+                  backdropFilter: 'blur(8px)',
+                  boxShadow: '0 4px 12px rgba(0,0,0,0.35)'
+                }}
+                title="Close ad preview"
+              >
+                <Clock size={12} style={{ color: '#34d399' }} />
+                <span>{previewWaitCount}s</span>
+                <span style={{ opacity: 0.5 }}>|</span>
+                <X size={14} />
+              </button>
+
+              {/* Pure 9:16 Ad Image */}
+              <img
+                src={previewJobAd.imageUrl}
+                alt={previewJobAd.title}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  display: 'block'
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+      </div>
+    );
+  };
+
+
+  // --- INFO HUB HANDLERS (Frontend files: src/config/infoItems.json) ---
+  const persistInfoHub = async (items) => {
+    setIsSavingInfoHub(true);
+    try {
+      await saveInfoItems(items);
+    } catch (err) {
+      console.error("Auto-persist info hub items error:", err);
+    } finally {
+      setIsSavingInfoHub(false);
+    }
+  };
+
+  const handleOpenCreateInfoHubItem = () => {
+    const newItem = {
+      id: `info-${Date.now()}`,
+      title: '',
+      subtitle: '',
+      category: 'Govt Scheme',
+      img_url: '/banners/subi_esevai_banner.png',
+      date: new Date().toISOString().split('T')[0],
+      link_url: '',
+      link_label: '',
+      content: [
+        { type: 'h1', text: '' },
+        { type: 'p', text: '' }
+      ]
+    };
+    setEditingInfoHubItem(newItem);
+    setInfoContentRawJson(JSON.stringify(newItem.content, null, 2));
+    setInfoJsonError(null);
+    setInfoEditorTab('visual');
+  };
+
+  const handleOpenEditInfoHubItem = (item) => {
+    const copy = JSON.parse(JSON.stringify(item));
+    if (!Array.isArray(copy.content)) {
+      copy.content = [];
+    }
+    setEditingInfoHubItem(copy);
+    setInfoContentRawJson(JSON.stringify(copy.content, null, 2));
+    setInfoJsonError(null);
+    setInfoEditorTab('visual');
+  };
+
+  const handleCloseInfoHubModal = () => {
+    setEditingInfoHubItem(null);
+    setInfoContentRawJson('');
+    setInfoJsonError(null);
+  };
+
+  const handleRawJsonChange = (val) => {
+    setInfoContentRawJson(val);
+    try {
+      const parsed = JSON.parse(val);
+      if (!Array.isArray(parsed)) {
+        setInfoJsonError("Content JSON must be an array of blocks: [ { type: 'h1', text: '...' }, ... ]");
+      } else {
+        setInfoJsonError(null);
+        setEditingInfoHubItem(prev => ({ ...prev, content: parsed }));
+      }
+    } catch (err) {
+      setInfoJsonError(err.message);
+    }
+  };
+
+  const handleAddContentBlock = (type) => {
+    if (!editingInfoHubItem) return;
+    let newBlock;
+    if (['h1', 'h2', 'h3', 'h4', 'p'].includes(type)) {
+      newBlock = { type, text: '' };
+    } else if (type === 'table') {
+      newBlock = {
+        type: 'table',
+        headers: ['Column 1', 'Column 2', 'Column 3'],
+        rows: [
+          ['Row 1 Value 1', 'Row 1 Value 2', 'Row 1 Value 3'],
+          ['Row 2 Value 1', 'Row 2 Value 2', 'Row 2 Value 3']
+        ]
+      };
+    } else if (type === 'img') {
+      newBlock = {
+        type: 'img',
+        url: '/banners/subi_esevai_banner.png',
+        caption: 'Image description'
+      };
+    } else {
+      newBlock = { type, text: '' };
+    }
+
+    const updatedContent = [...(editingInfoHubItem.content || []), newBlock];
+    setEditingInfoHubItem({ ...editingInfoHubItem, content: updatedContent });
+    setInfoContentRawJson(JSON.stringify(updatedContent, null, 2));
+  };
+
+  const handleUpdateContentBlock = (index, updatedBlock) => {
+    if (!editingInfoHubItem) return;
+    const updatedContent = [...editingInfoHubItem.content];
+    updatedContent[index] = updatedBlock;
+    setEditingInfoHubItem({ ...editingInfoHubItem, content: updatedContent });
+    setInfoContentRawJson(JSON.stringify(updatedContent, null, 2));
+  };
+
+  const handleRemoveContentBlock = (index) => {
+    if (!editingInfoHubItem) return;
+    const updatedContent = editingInfoHubItem.content.filter((_, i) => i !== index);
+    setEditingInfoHubItem({ ...editingInfoHubItem, content: updatedContent });
+    setInfoContentRawJson(JSON.stringify(updatedContent, null, 2));
+  };
+
+  const handleMoveContentBlock = (index, dir) => {
+    if (!editingInfoHubItem) return;
+    const newIdx = index + dir;
+    if (newIdx < 0 || newIdx >= editingInfoHubItem.content.length) return;
+    const updated = [...editingInfoHubItem.content];
+    const temp = updated[index];
+    updated[index] = updated[newIdx];
+    updated[newIdx] = temp;
+    setEditingInfoHubItem({ ...editingInfoHubItem, content: updated });
+    setInfoContentRawJson(JSON.stringify(updated, null, 2));
+  };
+
+  const handleSaveInfoHubItemModal = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!editingInfoHubItem) return;
+
+    if (!editingInfoHubItem.title || !editingInfoHubItem.title.trim()) {
+      alert("Please provide an Info Title.");
+      return;
+    }
+
+    // If on JSON tab with error, prevent saving
+    if (infoEditorTab === 'json' && infoJsonError) {
+      alert("Please fix the JSON errors before saving: " + infoJsonError);
+      return;
+    }
+
+    let itemToSave = { ...editingInfoHubItem };
+    if (infoEditorTab === 'json') {
+      try {
+        itemToSave.content = JSON.parse(infoContentRawJson);
+      } catch (err) {
+        alert("Invalid JSON: " + err.message);
+        return;
+      }
+    }
+
+    const existingIdx = infoHubList.findIndex(item => item.id === itemToSave.id);
+    let updatedList;
+    if (existingIdx !== -1) {
+      updatedList = [...infoHubList];
+      updatedList[existingIdx] = itemToSave;
+    } else {
+      updatedList = [itemToSave, ...infoHubList];
+    }
+
+    setInfoHubList(updatedList);
+    await persistInfoHub(updatedList);
+    handleCloseInfoHubModal();
+    alert("✅ Info Entry saved successfully!");
+  };
+
+  const handleDeleteInfoHubItem = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this Info entry?")) return;
+    const updated = infoHubList.filter(item => item.id !== id);
+    setInfoHubList(updated);
+    await persistInfoHub(updated);
+  };
+
+  const handleMoveInfoHubItem = async (index, dir) => {
+    const newIdx = index + dir;
+    if (newIdx < 0 || newIdx >= infoHubList.length) return;
+    const updated = [...infoHubList];
+    const temp = updated[index];
+    updated[index] = updated[newIdx];
+    updated[newIdx] = temp;
+    setInfoHubList(updated);
+    await persistInfoHub(updated);
+  };
+
+  const handleResetInfoHubDefaults = async () => {
+    if (!window.confirm("Reset all Info entries to default templates (KMUT, CMCHIS, Ration Card, Patta/Chitta)?")) return;
+    setInfoHubList(defaultInfoItems);
+    await persistInfoHub(defaultInfoItems);
+    alert("✅ Restored default Info Hub templates!");
+  };
+
+  const renderInfoHubManager = () => {
+    const filteredItems = infoHubList.filter(item => {
+      const matchQuery = !infoHubSearch.trim() || 
+        (item.title && item.title.toLowerCase().includes(infoHubSearch.toLowerCase())) ||
+        (item.subtitle && item.subtitle.toLowerCase().includes(infoHubSearch.toLowerCase())) ||
+        (item.category && item.category.toLowerCase().includes(infoHubSearch.toLowerCase()));
+      const matchCat = infoHubCategoryFilter === 'All' || item.category === infoHubCategoryFilter;
+      return matchQuery && matchCat;
+    });
+
+    const categories = ['All', ...new Set(infoHubList.map(item => item.category).filter(Boolean))];
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        {/* Informational Header Banner */}
+        <div style={{
+          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.06) 100%)',
+          border: '1.5px solid rgba(16, 185, 129, 0.3)',
+          borderRadius: '16px',
+          padding: '18px 22px',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '16px',
+          boxShadow: '0 2px 10px rgba(0,0,0,0.03)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div style={{
+              width: '46px',
+              height: '46px',
+              borderRadius: '12px',
+              background: 'var(--primary)',
+              color: 'white',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)',
+              flexShrink: 0
+            }}>
+              <Info size={24} />
+            </div>
+            <div>
+              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+                Info Hub Management (தகவல் மையம்)
+              </h3>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569', lineHeight: '1.4' }}>
+                Manage citizen schemes, guidelines, tables, images, and links stored directly in frontend file (<code style={{ background: '#e2e8f0', padding: '1px 5px', borderRadius: '4px' }}>src/config/infoItems.json</code>).
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleOpenCreateInfoHubItem}
+              className="premium-btn premium-btn-primary"
+              style={{ padding: '8px 16px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+            >
+              <Plus size={16} /> Add New Info Post
+            </button>
+            <button
+              type="button"
+              onClick={handleResetInfoHubDefaults}
+              className="premium-btn premium-btn-secondary"
+              style={{ padding: '8px 14px', fontSize: '0.82rem', cursor: 'pointer' }}
+              title="Reset to default items"
+            >
+              Reset Defaults
+            </button>
+          </div>
+        </div>
+
+        {/* Search & Category Filter Bar */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', background: 'white', padding: '14px 18px', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
+              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+              <input
+                type="text"
+                placeholder="Search info posts by title, subtitle, or category..."
+                value={infoHubSearch}
+                onChange={(e) => setInfoHubSearch(e.target.value)}
+                className="premium-input"
+                style={{ paddingLeft: '38px', margin: 0, fontSize: '0.85rem' }}
+              />
+            </div>
+            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 600 }}>
+              Showing {filteredItems.length} of {infoHubList.length} articles
+            </span>
+          </div>
+
+          {/* Category Filter Pills */}
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {categories.map(cat => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setInfoHubCategoryFilter(cat)}
+                style={{
+                  padding: '4px 12px',
+                  borderRadius: '999px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  border: infoHubCategoryFilter === cat ? '1px solid var(--primary)' : '1px solid #e2e8f0',
+                  background: infoHubCategoryFilter === cat ? 'var(--primary)' : '#f8fafc',
+                  color: infoHubCategoryFilter === cat ? 'white' : '#475569',
+                  transition: 'all 0.15s ease'
+                }}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Info Items Grid */}
+        {filteredItems.length === 0 ? (
+          <div style={{ background: 'white', padding: '40px 20px', borderRadius: '14px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
+            <Info size={40} style={{ color: '#cbd5e1', margin: '0 auto 10px auto' }} />
+            <h4 style={{ margin: '0 0 6px 0', color: '#334155' }}>No Info Items Found</h4>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>Try clearing the search filter or click "+ Add New Info Post".</p>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '16px' }}>
+            {filteredItems.map((item, idx) => (
+              <div
+                key={item.id}
+                style={{
+                  background: 'white',
+                  borderRadius: '14px',
+                  border: '1px solid #e2e8f0',
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                  boxShadow: '0 1px 4px rgba(0,0,0,0.02)',
+                  transition: 'box-shadow 0.2s ease'
+                }}
+              >
+                {/* Card Top: Thumbnail, Title, Category */}
+                <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+                  {item.img_url ? (
+                    <img
+                      src={item.img_url}
+                      alt={item.title}
+                      style={{
+                        width: '74px',
+                        height: '74px',
+                        objectFit: 'cover',
+                        borderRadius: '10px',
+                        border: '1px solid #e2e8f0',
+                        flexShrink: 0,
+                        background: '#f8fafc'
+                      }}
+                    />
+                  ) : (
+                    <div style={{
+                      width: '74px',
+                      height: '74px',
+                      borderRadius: '10px',
+                      background: 'rgba(16, 185, 129, 0.08)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--primary)',
+                      flexShrink: 0
+                    }}>
+                      <Info size={28} />
+                    </div>
+                  )}
+
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                      <span style={{
+                        background: 'rgba(16, 185, 129, 0.1)',
+                        color: 'var(--primary)',
+                        fontSize: '0.68rem',
+                        fontWeight: 800,
+                        padding: '2px 8px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(16, 185, 129, 0.2)'
+                      }}>
+                        {item.category || 'Information'}
+                      </span>
+                      {item.date && (
+                        <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
+                          {item.date}
+                        </span>
+                      )}
+                    </div>
+                    <h4 style={{
+                      margin: '0 0 4px 0',
+                      fontSize: '0.94rem',
+                      fontWeight: 800,
+                      color: '#0f172a',
+                      lineHeight: '1.35',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical'
+                    }}>
+                      {item.title}
+                    </h4>
+                    {item.subtitle && (
+                      <p style={{
+                        margin: 0,
+                        fontSize: '0.78rem',
+                        color: '#64748b',
+                        lineHeight: '1.3',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        {item.subtitle}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Card Meta: Blocks summary & Link preview */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  background: '#f8fafc',
+                  fontSize: '0.74rem',
+                  color: '#475569'
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                    <Code size={13} style={{ color: 'var(--primary)' }} />
+                    <span><b>{Array.isArray(item.content) ? item.content.length : 0}</b> content blocks</span>
+                  </div>
+                  {item.link_url && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#2563eb' }}>
+                      <ExternalLink size={12} />
+                      <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.link_label || 'Link'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Bottom Actions */}
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  borderTop: '1px solid #f1f5f9',
+                  paddingTop: '10px',
+                  marginTop: 'auto'
+                }}>
+                  {/* Reorder Buttons */}
+                  <div style={{ display: 'flex', gap: '4px' }}>
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMoveInfoHubItem(idx, -1)}
+                      className="premium-btn premium-btn-secondary"
+                      style={{ width: '28px', height: '28px', padding: 0, opacity: idx === 0 ? 0.4 : 1 }}
+                      title="Move Up"
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === filteredItems.length - 1}
+                      onClick={() => handleMoveInfoHubItem(idx, 1)}
+                      className="premium-btn premium-btn-secondary"
+                      style={{ width: '28px', height: '28px', padding: 0, opacity: idx === filteredItems.length - 1 ? 0.4 : 1 }}
+                      title="Move Down"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                  </div>
+
+                  {/* Edit / Delete Buttons */}
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditInfoHubItem(item)}
+                      className="premium-btn premium-btn-primary"
+                      style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                    >
+                      <Edit size={13} /> Edit Article
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteInfoHubItem(item.id)}
+                      className="premium-btn premium-btn-danger"
+                      style={{ width: '30px', height: '30px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                      title="Delete Entry"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* --- FULL SCREEN MODAL: INFO ARTICLE EDITOR --- */}
+        {editingInfoHubItem && (
+          <div style={{
+            position: 'fixed',
+            top: 0, left: 0, right: 0, bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.7)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 99999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}>
+            <div style={{
+              background: 'white',
+              width: '100%',
+              maxWidth: '960px',
+              maxHeight: '92vh',
+              borderRadius: '20px',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              overflow: 'hidden'
+            }}>
+              {/* Modal Header */}
+              <div style={{
+                padding: '16px 22px',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: '#f8fafc'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <div style={{
+                    width: '36px',
+                    height: '36px',
+                    borderRadius: '10px',
+                    background: 'var(--primary)',
+                    color: 'white',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}>
+                    <Info size={20} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+                      {editingInfoHubItem.title ? editingInfoHubItem.title : 'New Info Hub Article'}
+                    </h3>
+                    <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
+                      Configure basic details, headings (h1-h4), tables, inline images, and links.
+                    </span>
+                  </div>
+                </div>
+
+                {/* Editor Mode Tabs (Visual / JSON / Live Preview) */}
+                <div style={{ display: 'flex', gap: '4px', background: '#e2e8f0', padding: '3px', borderRadius: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setInfoEditorTab('visual')}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: infoEditorTab === 'visual' ? 'white' : 'transparent',
+                      color: infoEditorTab === 'visual' ? 'var(--primary)' : '#475569'
+                    }}
+                  >
+                    Visual Editor
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInfoContentRawJson(JSON.stringify(editingInfoHubItem.content || [], null, 2));
+                      setInfoEditorTab('json');
+                    }}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: infoEditorTab === 'json' ? 'white' : 'transparent',
+                      color: infoEditorTab === 'json' ? 'var(--primary)' : '#475569',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <Code size={13} /> Raw JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInfoEditorTab('preview')}
+                    style={{
+                      padding: '4px 12px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: infoEditorTab === 'preview' ? 'white' : 'transparent',
+                      color: infoEditorTab === 'preview' ? 'var(--primary)' : '#475569',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                  >
+                    <Eye size={13} /> Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCloseInfoHubModal}
+                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 6px', color: '#64748b' }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {/* Basic Fields (Always visible) */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px', background: '#f8fafc', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                  <div style={{ gridColumn: 'span 2' }}>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Article Title (English & Tamil) *
+                    </label>
+                    <input
+                      type="text"
+                      value={editingInfoHubItem.title}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, title: e.target.value })}
+                      placeholder="e.g. கலைஞர் மகளிர் உரிமைத் திட்டம் - வழிகாட்டுதல்கள் (KMUT Guidelines)"
+                      className="premium-input"
+                      style={{ fontSize: '0.88rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Subtitle / Brief Summary
+                    </label>
+                    <input
+                      type="text"
+                      value={editingInfoHubItem.subtitle || ''}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, subtitle: e.target.value })}
+                      placeholder="e.g. குடும்பத் தலைவிகளுக்கு மாதம் ₹1,000 வழங்கும் அரசுத் திட்டம்"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Category
+                    </label>
+                    <input
+                      type="text"
+                      value={editingInfoHubItem.category || ''}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, category: e.target.value })}
+                      placeholder="e.g. Govt Scheme, Health Scheme, Land Records"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Cover Image URL
+                    </label>
+                    <input
+                      type="text"
+                      value={editingInfoHubItem.img_url || ''}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, img_url: e.target.value })}
+                      placeholder="/banners/subi_esevai_banner.png or full URL"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Date
+                    </label>
+                    <input
+                      type="date"
+                      value={editingInfoHubItem.date || ''}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, date: e.target.value })}
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Action Link URL (Official Portal / WhatsApp)
+                    </label>
+                    <input
+                      type="text"
+                      value={editingInfoHubItem.link_url || ''}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, link_url: e.target.value })}
+                      placeholder="https://kmut.tn.gov.in or /user?tab=apply"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+                      Action Link Button Label
+                    </label>
+                    <input
+                      type="text"
+                      value={editingInfoHubItem.link_label || ''}
+                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, link_label: e.target.value })}
+                      placeholder="e.g. அதிகாரப்பூர்வ தளம் / Official Portal"
+                      className="premium-input"
+                      style={{ fontSize: '0.85rem' }}
+                    />
+                  </div>
+                </div>
+
+                {/* --- TAB CONTENT: VISUAL EDITOR --- */}
+                {infoEditorTab === 'visual' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
+                      <span style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
+                        Content Blocks ({editingInfoHubItem.content?.length || 0})
+                      </span>
+                      {/* Add Block Toolbar */}
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('h1')}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + H1
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('h2')}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + H2
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('h3')}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + H3
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('h4')}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + H4
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('p')}
+                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + Paragraph
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('table')}
+                          style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + Table
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleAddContentBlock('img')}
+                          style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          + Line Image
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Blocks List */}
+                    {(!editingInfoHubItem.content || editingInfoHubItem.content.length === 0) ? (
+                      <div style={{ padding: '24px', border: '1px dashed #cbd5e1', borderRadius: '10px', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
+                        No content blocks yet. Click any button above (+ H1, + H2, + Table, + Image) to add sections.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {editingInfoHubItem.content.map((block, bIdx) => (
+                          <div
+                            key={bIdx}
+                            style={{
+                              border: '1px solid #e2e8f0',
+                              borderRadius: '10px',
+                              padding: '12px 14px',
+                              background: '#ffffff',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <span style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 800,
+                                textTransform: 'uppercase',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                background: block.type === 'table' ? '#ecfdf5' : block.type === 'img' ? '#eff6ff' : '#f1f5f9',
+                                color: block.type === 'table' ? '#047857' : block.type === 'img' ? '#1d4ed8' : '#334155'
+                              }}>
+                                Block #{bIdx + 1}: {block.type}
+                              </span>
+
+                              <div style={{ display: 'flex', gap: '4px' }}>
+                                <button
+                                  type="button"
+                                  disabled={bIdx === 0}
+                                  onClick={() => handleMoveContentBlock(bIdx, -1)}
+                                  className="premium-btn premium-btn-secondary"
+                                  style={{ width: '24px', height: '24px', padding: 0, opacity: bIdx === 0 ? 0.4 : 1 }}
+                                >
+                                  <ArrowUp size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={bIdx === editingInfoHubItem.content.length - 1}
+                                  onClick={() => handleMoveContentBlock(bIdx, 1)}
+                                  className="premium-btn premium-btn-secondary"
+                                  style={{ width: '24px', height: '24px', padding: 0, opacity: bIdx === editingInfoHubItem.content.length - 1 ? 0.4 : 1 }}
+                                >
+                                  <ArrowDown size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveContentBlock(bIdx)}
+                                  className="premium-btn premium-btn-danger"
+                                  style={{ width: '24px', height: '24px', padding: 0 }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Block Field Renderers */}
+                            {['h1', 'h2', 'h3', 'h4'].includes(block.type) && (
+                              <input
+                                type="text"
+                                value={block.text || ''}
+                                onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, text: e.target.value })}
+                                placeholder={`Enter ${block.type.toUpperCase()} heading text...`}
+                                className="premium-input"
+                                style={{ margin: 0, fontSize: block.type === 'h1' ? '1rem' : block.type === 'h2' ? '0.92rem' : '0.85rem', fontWeight: 700 }}
+                              />
+                            )}
+
+                            {block.type === 'p' && (
+                              <textarea
+                                rows={3}
+                                value={block.text || ''}
+                                onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, text: e.target.value })}
+                                placeholder="Enter paragraph text (Tamil & English)..."
+                                className="premium-input"
+                                style={{ margin: 0, fontSize: '0.85rem' }}
+                              />
+                            )}
+
+                            {block.type === 'img' && (
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                                <input
+                                  type="text"
+                                  value={block.url || ''}
+                                  onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, url: e.target.value })}
+                                  placeholder="Image URL (e.g. /banners/subi_esevai_banner.png)"
+                                  className="premium-input"
+                                  style={{ margin: 0, fontSize: '0.82rem' }}
+                                />
+                                <input
+                                  type="text"
+                                  value={block.caption || ''}
+                                  onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, caption: e.target.value })}
+                                  placeholder="Optional caption under image"
+                                  className="premium-input"
+                                  style={{ margin: 0, fontSize: '0.82rem' }}
+                                />
+                              </div>
+                            )}
+
+                            {block.type === 'table' && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                                  Headers (comma separated):
+                                </label>
+                                <input
+                                  type="text"
+                                  value={Array.isArray(block.headers) ? block.headers.join(', ') : ''}
+                                  onChange={(e) => handleUpdateContentBlock(bIdx, {
+                                    ...block,
+                                    headers: e.target.value.split(',').map(s => s.trim())
+                                  })}
+                                  placeholder="Header 1, Header 2, Header 3"
+                                  className="premium-input"
+                                  style={{ margin: 0, fontSize: '0.82rem' }}
+                                />
+                                <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                                  Rows (one row per line, comma separated):
+                                </label>
+                                <textarea
+                                  rows={4}
+                                  value={Array.isArray(block.rows) ? block.rows.map(r => Array.isArray(r) ? r.join(', ') : r).join('\n') : ''}
+                                  onChange={(e) => handleUpdateContentBlock(bIdx, {
+                                    ...block,
+                                    rows: e.target.value.split('\n').filter(Boolean).map(rowStr => rowStr.split(',').map(s => s.trim()))
+                                  })}
+                                  placeholder="Col 1, Col 2, Col 3\nRow 2 Col 1, Row 2 Col 2, Row 2 Col 3"
+                                  className="premium-input"
+                                  style={{ margin: 0, fontSize: '0.82rem', fontFamily: 'monospace' }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* --- TAB CONTENT: RAW JSON CODE EDITOR --- */}
+                {infoEditorTab === 'json' && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155' }}>
+                        JSON Array of Content Blocks (h1, h2, h3, h4, p, table, img):
+                      </span>
+                      {infoJsonError ? (
+                        <span style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 700 }}>
+                          ❌ Syntax Error: {infoJsonError}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: 700 }}>
+                          ✅ Valid JSON Array
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      rows={14}
+                      value={infoContentRawJson}
+                      onChange={(e) => handleRawJsonChange(e.target.value)}
+                      className="premium-input"
+                      style={{
+                        margin: 0,
+                        fontFamily: 'Consolas, monospace',
+                        fontSize: '0.84rem',
+                        lineHeight: '1.45',
+                        background: '#0f172a',
+                        color: '#f8fafc',
+                        border: infoJsonError ? '2px solid #ef4444' : '1px solid #334155'
+                      }}
+                    />
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            const parsed = JSON.parse(infoContentRawJson);
+                            setInfoContentRawJson(JSON.stringify(parsed, null, 2));
+                            setInfoJsonError(null);
+                          } catch (e) {
+                            alert("Cannot prettify invalid JSON: " + e.message);
+                          }
+                        }}
+                        style={{ padding: '4px 10px', fontSize: '0.75rem', borderRadius: '6px', background: '#f1f5f9', border: '1px solid #cbd5e1', cursor: 'pointer' }}
+                      >
+                        Format / Prettify JSON
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* --- TAB CONTENT: LIVE PREVIEW --- */}
+                {infoEditorTab === 'preview' && (
+                  <div style={{
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '16px',
+                    padding: '24px',
+                    background: '#f8fafc',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '16px'
+                  }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        color: 'var(--primary)',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(16, 185, 129, 0.25)'
+                      }}>
+                        {editingInfoHubItem.category || 'Information'}
+                      </span>
+                      {editingInfoHubItem.date && (
+                        <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                          📅 {editingInfoHubItem.date}
+                        </span>
+                      )}
+                    </div>
+
+                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: 0, lineHeight: '1.3' }}>
+                      {editingInfoHubItem.title || 'Untitled Article'}
+                    </h2>
+
+                    {editingInfoHubItem.subtitle && (
+                      <p style={{ color: '#64748b', fontSize: '0.92rem', margin: 0 }}>
+                        {editingInfoHubItem.subtitle}
+                      </p>
+                    )}
+
+                    {editingInfoHubItem.img_url && (
+                      <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e2e8f0', maxHeight: '280px' }}>
+                        <img
+                          src={editingInfoHubItem.img_url}
+                          alt="Cover"
+                          style={{ width: '100%', height: 'auto', maxHeight: '280px', objectFit: 'cover' }}
+                        />
+                      </div>
+                    )}
+
+                    {/* Preview rendered blocks */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '8px' }}>
+                      {(editingInfoHubItem.content || []).map((block, idx) => {
+                        if (block.type === 'h1') {
+                          return (
+                            <h2 key={idx} style={{ fontSize: '1.25rem', fontWeight: 800, color: '#166534', borderBottom: '2px solid rgba(16, 185, 129, 0.25)', paddingBottom: '6px', margin: '8px 0 0 0' }}>
+                              {block.text}
+                            </h2>
+                          );
+                        }
+                        if (block.type === 'h2') {
+                          return (
+                            <h3 key={idx} style={{ fontSize: '1.1rem', fontWeight: 800, color: '#15803d', margin: '6px 0 0 0' }}>
+                              {block.text}
+                            </h3>
+                          );
+                        }
+                        if (block.type === 'h3') {
+                          return (
+                            <h4 key={idx} style={{ fontSize: '0.98rem', fontWeight: 800, color: '#1e293b', margin: '4px 0 0 0' }}>
+                              {block.text}
+                            </h4>
+                          );
+                        }
+                        if (block.type === 'h4') {
+                          return (
+                            <h5 key={idx} style={{ fontSize: '0.88rem', fontWeight: 700, color: '#334155', margin: '2px 0 0 0' }}>
+                              {block.text}
+                            </h5>
+                          );
+                        }
+                        if (block.type === 'p') {
+                          return (
+                            <p key={idx} style={{ fontSize: '0.88rem', lineHeight: '1.65', color: '#334155', margin: 0 }}>
+                              {block.text}
+                            </p>
+                          );
+                        }
+                        if (block.type === 'table') {
+                          return (
+                            <div key={idx} style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid #cbd5e1', background: 'white' }}>
+                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                                {block.headers && (
+                                  <thead>
+                                    <tr style={{ background: '#f1f5f9' }}>
+                                      {block.headers.map((h, hIdx) => (
+                                        <th key={hIdx} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#334155', borderBottom: '1px solid #cbd5e1' }}>
+                                          {h}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                )}
+                                <tbody>
+                                  {(block.rows || []).map((row, rIdx) => (
+                                    <tr key={rIdx} style={{ background: rIdx % 2 === 0 ? 'white' : '#f8fafc' }}>
+                                      {(Array.isArray(row) ? row : [row]).map((cell, cIdx) => (
+                                        <td key={cIdx} style={{ padding: '8px 12px', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
+                                          {cell}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          );
+                        }
+                        if (block.type === 'img') {
+                          return (
+                            <div key={idx} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e2e8f0', background: 'white', padding: '6px' }}>
+                              <img src={block.url} alt={block.caption || 'Illustration'} style={{ width: '100%', maxHeight: '240px', objectFit: 'contain' }} />
+                              {block.caption && (
+                                <p style={{ fontSize: '0.74rem', color: '#64748b', textAlign: 'center', margin: '4px 0 0 0' }}>
+                                  {block.caption}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        }
+                        return null;
+                      })}
+                    </div>
+
+                    {editingInfoHubItem.link_url && (
+                      <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #e2e8f0' }}>
+                        <button
+                          type="button"
+                          className="premium-btn premium-btn-primary"
+                          style={{ width: '100%', padding: '12px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                        >
+                          {editingInfoHubItem.link_label || 'Visit Official Link'} <ExternalLink size={16} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div style={{
+                padding: '14px 22px',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: '10px',
+                background: '#f8fafc'
+              }}>
+                <button
+                  type="button"
+                  onClick={handleCloseInfoHubModal}
+                  className="premium-btn premium-btn-secondary"
+                  style={{ padding: '10px 18px', fontSize: '0.85rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveInfoHubItemModal}
+                  className="premium-btn premium-btn-primary"
+                  style={{ padding: '10px 22px', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}
+                >
+                  <Save size={16} /> Save Info Entry
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+    if (!isAuth) {
   
 
 
@@ -2349,6 +5150,58 @@ export default function AdminPortal() {
         {/* Tab Navigation */}
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', margin: '16px 0', flexWrap: 'wrap' }}>
           <button
+            onClick={() => setActiveTab('ad-set')}
+            style={{
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: (activeTab === 'ad-set' || activeTab === 'job-ads') ? '2px solid var(--primary)' : '1px solid var(--border-light)',
+              background: (activeTab === 'ad-set' || activeTab === 'job-ads') ? 'rgba(16,185,129,0.1)' : 'white',
+              cursor: 'pointer',
+              fontWeight: (activeTab === 'ad-set' || activeTab === 'job-ads') ? 800 : 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: (activeTab === 'ad-set' || activeTab === 'job-ads') ? 'var(--primary)' : 'var(--text-light-main)',
+              boxShadow: (activeTab === 'ad-set' || activeTab === 'job-ads') ? '0 2px 8px rgba(16,185,129,0.18)' : 'none'
+            }}
+          >
+            <Megaphone size={16} /> 📢 Ad-Set / Ads ({jobAds.length + jobInnerAds.length + showcaseItems.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('jobs')}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: activeTab === 'jobs' ? '2px solid var(--primary)' : '1px solid var(--border-light)',
+              background: activeTab === 'jobs' ? 'rgba(16,185,129,0.06)' : 'white',
+              cursor: 'pointer',
+              fontWeight: activeTab === 'jobs' ? 800 : 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: activeTab === 'jobs' ? 'var(--primary)' : 'var(--text-light-main)'
+            }}
+          >
+            <Briefcase size={16} /> Jobs ({jobs.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('info-hub')}
+            style={{
+              padding: '8px 12px',
+              borderRadius: '8px',
+              border: activeTab === 'info-hub' ? '2px solid var(--primary)' : '1px solid var(--border-light)',
+              background: activeTab === 'info-hub' ? 'rgba(16,185,129,0.06)' : 'white',
+              cursor: 'pointer',
+              fontWeight: activeTab === 'info-hub' ? 800 : 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: activeTab === 'info-hub' ? 'var(--primary)' : 'var(--text-light-main)'
+            }}
+          >
+            <Info size={16} /> Info Hub ({infoHubList.length})
+          </button>
+          <button
             onClick={() => setActiveTab('chatbot')}
             style={{
               padding: '8px 12px',
@@ -2363,7 +5216,7 @@ export default function AdminPortal() {
               color: activeTab === 'chatbot' ? 'var(--primary)' : 'var(--text-light-main)'
             }}
           >
-            <Bot size={16} /> Chatbot Flow Manager
+            <Bot size={16} /> Chatbot Flow
           </button>
           <button
             onClick={() => setActiveTab('announcements')}
@@ -2379,20 +5232,7 @@ export default function AdminPortal() {
               gap: '6px'
             }}
           >
-            <Megaphone size={16} /> Ads / Popups ({announcements.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('settings')}
-            style={{
-              padding: '8px 12px',
-              borderRadius: '8px',
-              border: activeTab === 'settings' ? '2px solid var(--primary)' : '1px solid var(--border-light)',
-              background: activeTab === 'settings' ? 'rgba(16,185,129,0.06)' : 'white',
-              cursor: 'pointer',
-              fontWeight: activeTab === 'settings' ? 800 : 600
-            }}
-          >
-            Settings
+            <Bell size={16} /> Announcements ({announcements.length})
           </button>
           <button
             onClick={() => setActiveTab('footer-showcase')}
@@ -2429,21 +5269,17 @@ export default function AdminPortal() {
             <Link size={16} /> OG Redirects
           </button>
           <button
-            onClick={() => setActiveTab('jobs')}
+            onClick={() => setActiveTab('settings')}
             style={{
               padding: '8px 12px',
               borderRadius: '8px',
-              border: activeTab === 'jobs' ? '2px solid var(--primary)' : '1px solid var(--border-light)',
-              background: activeTab === 'jobs' ? 'rgba(16,185,129,0.06)' : 'white',
+              border: activeTab === 'settings' ? '2px solid var(--primary)' : '1px solid var(--border-light)',
+              background: activeTab === 'settings' ? 'rgba(16,185,129,0.06)' : 'white',
               cursor: 'pointer',
-              fontWeight: activeTab === 'jobs' ? 800 : 600,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              color: activeTab === 'jobs' ? 'var(--primary)' : 'var(--text-light-main)'
+              fontWeight: activeTab === 'settings' ? 800 : 600
             }}
           >
-            <Briefcase size={16} /> Jobs ({jobs.length})
+            Settings
           </button>
         </div>
 
@@ -3765,7 +6601,20 @@ export default function AdminPortal() {
         )}
 
         
-        {/* --- TAB: FOOTER 1:1 SHOWCASE IMAGES --- */}
+        {/* --- TAB: AD-SET MANAGER (All 4 Placements: 9:16 Popup, 16:9 Inner, Chatbot, Footer 1:1) --- */}
+        {(activeTab === 'ad-set' || activeTab === 'job-ads') && (
+          <div style={{ maxWidth: '1200px', margin: '0 auto', paddingBottom: '100px' }}>
+            {renderJobAdManager()}
+          </div>
+        )}
+
+        {/* --- TAB: INFO HUB (src/config/infoItems.json) --- */}
+        {activeTab === 'info-hub' && (
+          <div style={{ maxWidth: '1200px', margin: '0 auto', paddingBottom: '100px' }}>
+            {renderInfoHubManager()}
+          </div>
+        )}
+
         {activeTab === 'footer-showcase' && (
           <div style={{ maxWidth: '900px', margin: '0 auto', paddingBottom: '100px' }}>
             {renderFooterShowcaseManager()}

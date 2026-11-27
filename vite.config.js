@@ -544,7 +544,217 @@ function localFooterShowcasePlugin() {
   };
 }
 
+function localJobAdPlugin() {
+  const JOB_AD_CONFIG_PATH = path.join(process.cwd(), 'src', 'config', 'jobDetailsAd.json');
+  const JOB_AD_PUBLIC_PATH = path.join(process.cwd(), 'public', 'data', 'jobDetailsAd.json');
+
+  return {
+    name: 'local-job-ad-sync',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url) {
+          next();
+          return;
+        }
+
+        if (req.url.startsWith('/api/job-ad/upload-image') && req.method === 'POST') {
+          try {
+            const body = JSON.parse(await readRequestBody(req));
+            if (!body.image) {
+              sendJson(res, 400, { success: false, error: 'Missing image data.' });
+              return;
+            }
+            const uploadsDir = path.join(process.cwd(), 'public/uploads');
+            ensureDir(uploadsDir);
+
+            const base64Data = String(body.image).replace(/^data:image\/\w+;base64,/, '');
+            const buffer = Buffer.from(base64Data, 'base64');
+            const fileName = `job-ad-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+            const filePath = path.join(uploadsDir, fileName);
+            fs.writeFileSync(filePath, buffer);
+
+            const distUploadsDir = path.join(process.cwd(), 'dist/uploads');
+            if (fs.existsSync(path.join(process.cwd(), 'dist'))) {
+              ensureDir(distUploadsDir);
+              fs.writeFileSync(path.join(distUploadsDir, fileName), buffer);
+            }
+
+            sendJson(res, 200, {
+              success: true,
+              imagePath: `/uploads/${fileName}`,
+              message: 'Job Ad image saved to local file successfully'
+            });
+          } catch (error) {
+            console.error('[Job Ad Upload Error]:', error);
+            sendJson(res, 500, { success: false, error: error.message || 'Failed to save job ad image file' });
+          }
+          return;
+        }
+
+        if (req.url.startsWith('/api/job-ad/save') && req.method === 'POST') {
+          try {
+            const body = JSON.parse(await readRequestBody(req));
+            const content = Array.isArray(body) ? body : (body.ads || []);
+            writeJsonFile(JOB_AD_CONFIG_PATH, content);
+            writeJsonFile(JOB_AD_PUBLIC_PATH, content);
+            sendJson(res, 200, {
+              success: true,
+              message: 'Successfully updated jobDetailsAd.json on disk.',
+              data: content
+            });
+          } catch (error) {
+            console.error('[Job Ad Save Error]:', error);
+            sendJson(res, 500, { success: false, error: error.message || 'Failed to save jobDetailsAd.json' });
+          }
+          return;
+        }
+
+        if (req.url.startsWith('/api/job-ad') && req.method === 'GET') {
+          try {
+            const content = readJsonFile(JOB_AD_CONFIG_PATH, []);
+            sendJson(res, 200, { success: true, data: content });
+          } catch (error) {
+            sendJson(res, 500, { success: false, error: 'Failed to read jobDetailsAd.json' });
+          }
+          return;
+        }
+
+        next();
+      });
+    }
+  };
+}
+
+
+function localJobInnerAdPlugin() {
+  const INNER_AD_CONFIG_PATH = path.join(process.cwd(), 'src', 'config', 'jobDetailsInnerAd.json');
+  const INNER_AD_PUBLIC_PATH = path.join(process.cwd(), 'public', 'data', 'jobDetailsInnerAd.json');
+
+  return {
+    name: 'local-job-inner-ad-sync',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url) {
+          next();
+          return;
+        }
+
+        if (req.url.startsWith('/api/job-inner-ad/upload-image') && req.method === 'POST') {
+          try {
+            const body = JSON.parse(await readRequestBody(req));
+            if (!body.image) {
+              sendJson(res, 400, { success: false, error: 'Missing image data.' });
+              return;
+            }
+            const uploadsDir = path.join(process.cwd(), 'public/uploads');
+            ensureDir(uploadsDir);
+
+            const base64Data = String(body.image).replace(/^data:image\/\w+;base64,/, '');
+            const buffer = Buffer.from(base64Data, 'base64');
+            const fileName = `job-inner-ad-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`;
+            const filePath = path.join(uploadsDir, fileName);
+            fs.writeFileSync(filePath, buffer);
+
+            const distUploadsDir = path.join(process.cwd(), 'dist/uploads');
+            if (fs.existsSync(path.join(process.cwd(), 'dist'))) {
+              ensureDir(distUploadsDir);
+              fs.writeFileSync(path.join(distUploadsDir, fileName), buffer);
+            }
+
+            sendJson(res, 200, {
+              success: true,
+              imagePath: `/uploads/${fileName}`,
+              message: 'Job Inner Ad image saved successfully'
+            });
+          } catch (error) {
+            console.error('[Job Inner Ad Upload Error]:', error);
+            sendJson(res, 500, { success: false, error: error.message || 'Failed to save job inner ad image file' });
+          }
+          return;
+        }
+
+        if (req.url.startsWith('/api/job-inner-ad/save') && req.method === 'POST') {
+          try {
+            const body = JSON.parse(await readRequestBody(req));
+            const content = Array.isArray(body) ? body : (body.ads || []);
+            writeJsonFile(INNER_AD_CONFIG_PATH, content);
+            writeJsonFile(INNER_AD_PUBLIC_PATH, content);
+            sendJson(res, 200, {
+              success: true,
+              message: 'Successfully updated jobDetailsInnerAd.json on disk.',
+              data: content
+            });
+          } catch (error) {
+            console.error('[Job Inner Ad Save Error]:', error);
+            sendJson(res, 500, { success: false, error: error.message || 'Failed to save jobDetailsInnerAd.json' });
+          }
+          return;
+        }
+
+        if (req.url.startsWith('/api/job-inner-ad') && req.method === 'GET') {
+          try {
+            const content = readJsonFile(INNER_AD_CONFIG_PATH, []);
+            sendJson(res, 200, { success: true, data: content });
+          } catch (error) {
+            sendJson(res, 500, { success: false, error: 'Failed to read jobDetailsInnerAd.json' });
+          }
+          return;
+        }
+
+        next();
+      });
+    }
+  };
+}
+
+function localInfoItemsPlugin() {
+  const INFO_ITEMS_CONFIG_PATH = path.join(process.cwd(), 'src', 'config', 'infoItems.json');
+  const INFO_ITEMS_PUBLIC_PATH = path.join(process.cwd(), 'public', 'data', 'infoItems.json');
+
+  return {
+    name: 'local-info-items-sync',
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url) {
+          next();
+          return;
+        }
+
+        if (req.url.startsWith('/api/info-items/save') && req.method === 'POST') {
+          try {
+            const body = JSON.parse(await readRequestBody(req));
+            const content = Array.isArray(body) ? body : (body.items || []);
+            writeJsonFile(INFO_ITEMS_CONFIG_PATH, content);
+            writeJsonFile(INFO_ITEMS_PUBLIC_PATH, content);
+            sendJson(res, 200, {
+              success: true,
+              message: 'Successfully updated infoItems.json on disk.',
+              data: content
+            });
+          } catch (error) {
+            console.error('[Info Items Save Error]:', error);
+            sendJson(res, 500, { success: false, error: error.message || 'Failed to save infoItems.json' });
+          }
+          return;
+        }
+
+        if (req.url.startsWith('/api/info-items') && req.method === 'GET') {
+          try {
+            const content = readJsonFile(INFO_ITEMS_CONFIG_PATH, []);
+            sendJson(res, 200, { success: true, data: content });
+          } catch (error) {
+            sendJson(res, 500, { success: false, error: 'Failed to read infoItems.json' });
+          }
+          return;
+        }
+
+        next();
+      });
+    }
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), localOgUploadPlugin(), localChatbotPlugin(), localFooterShowcasePlugin()]
+  plugins: [react(), localOgUploadPlugin(), localChatbotPlugin(), localFooterShowcasePlugin(), localJobAdPlugin(), localInfoItemsPlugin(), localJobInnerAdPlugin()]
 });
 

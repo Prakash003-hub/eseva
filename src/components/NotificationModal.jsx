@@ -3,12 +3,11 @@ import {
   Bell,
   X,
   CheckCircle,
-  Home,
-  FileText,
   Briefcase,
-  Megaphone,
   ChevronRight,
-  CheckCheck
+  CheckCheck,
+  Calendar,
+  Sparkles
 } from 'lucide-react';
 import {
   requestMobileNotificationPermission,
@@ -19,40 +18,19 @@ export default function NotificationModal({
   isOpen,
   onClose,
   notifications = [],
-  unreadCounts = { home: 0, apply: 0, jobs: 0, announcements: 0, total: 0 },
+  unreadCounts = { total: 0 },
   onSelectNotification,
   onMarkAllAsRead
 }) {
-  const [filter, setFilter] = useState('all');
   const [permissionStatus, setPermissionStatus] = useState(() => (
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
   ));
 
   if (!isOpen) return null;
 
-  const filteredNotifications = notifications.filter(item => {
-    if (filter === 'all') return true;
-    return item.category === filter;
-  });
-
   const handleEnablePush = async () => {
     const res = await requestMobileNotificationPermission();
     setPermissionStatus(res);
-  };
-
-  const getCategoryIcon = (category) => {
-    switch (category) {
-      case 'home':
-        return <Home size={16} style={{ color: '#047857' }} />;
-      case 'apply':
-        return <FileText size={16} style={{ color: '#0284c7' }} />;
-      case 'jobs':
-        return <Briefcase size={16} style={{ color: '#d97706' }} />;
-      case 'announcements':
-        return <Megaphone size={16} style={{ color: '#dc2626' }} />;
-      default:
-        return <Bell size={16} style={{ color: '#047857' }} />;
-    }
   };
 
   return (
@@ -64,7 +42,7 @@ export default function NotificationModal({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.55)',
+        backgroundColor: 'rgba(15, 23, 42, 0.6)',
         backdropFilter: 'blur(6px)',
         WebkitBackdropFilter: 'blur(6px)',
         display: 'flex',
@@ -72,7 +50,7 @@ export default function NotificationModal({
         alignItems: 'flex-start',
         zIndex: 999999,
         padding: '16px',
-        paddingTop: '32px'
+        paddingTop: '28px'
       }}
       onClick={onClose}
     >
@@ -82,49 +60,50 @@ export default function NotificationModal({
           backgroundColor: '#ffffff',
           borderRadius: '20px',
           width: '100%',
-          maxWidth: '460px',
+          maxWidth: '480px',
           maxHeight: '85vh',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
           overflow: 'hidden',
           animation: 'slideUpFade 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards',
-          border: '1.5px solid rgba(4, 120, 87, 0.15)'
+          border: '1.5px solid rgba(4, 120, 87, 0.2)'
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Top Header */}
+        {/* Top Header - Dedicated to Job Alerts */}
         <div
           style={{
             padding: '16px 20px',
-            borderBottom: '1px solid #f1f5f9',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            background: 'linear-gradient(135deg, #047857 0%, #10b981 100%)',
+            background: 'linear-gradient(135deg, #075e54 0%, #128c7e 100%)',
             color: 'white'
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div
               style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
+                width: '38px',
+                height: '38px',
+                borderRadius: '12px',
                 background: 'rgba(255, 255, 255, 0.2)',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center'
+                justifyContent: 'center',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+                flexShrink: 0
               }}
             >
-              <Bell size={20} color="white" />
+              <Briefcase size={20} color="white" />
             </div>
             <div>
-              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '800', color: 'white' }}>
-                Notifications
+              <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: '800', color: 'white', letterSpacing: '0.01em' }}>
+                வேலைவாய்ப்பு அறிவிப்புகள் (Job Alerts)
               </h3>
-              <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', opacity: 0.9 }}>
-                {unreadCounts.total > 0 ? `${unreadCounts.total} new updates` : 'All caught up!'}
+              <p style={{ margin: '3px 0 0 0', fontSize: '0.74rem', color: '#86efac', fontWeight: '600' }}>
+                {unreadCounts.total > 0 ? `${unreadCounts.total} புதிய வேலைவாய்ப்புகள் (New Vacancies)` : 'All caught up! Latest recruitment updates'}
               </p>
             </div>
           </div>
@@ -153,6 +132,7 @@ export default function NotificationModal({
             )}
             <button
               onClick={onClose}
+              title="Close"
               style={{
                 background: 'rgba(255, 255, 255, 0.2)',
                 border: 'none',
@@ -172,259 +152,262 @@ export default function NotificationModal({
           </div>
         </div>
 
-        {/* Enable Mobile Push Notifications Banner (if not yet granted) */}
-        {permissionStatus !== 'granted' && permissionStatus !== 'unsupported' && (
+        {/* Chrome Push Notifications Banner */}
+        {permissionStatus !== 'granted' && permissionStatus !== 'unsupported' ? (
           <div
             style={{
-              padding: '10px 16px',
-              background: '#f0fdf4',
-              borderBottom: '1px solid #bbf7d0',
+              padding: '12px 18px',
+              background: '#ecfdf5',
+              borderBottom: '1.5px solid #a7f3d0',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '10px'
+              gap: '12px'
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Bell size={16} color="#047857" style={{ flexShrink: 0 }} />
-              <span style={{ fontSize: '0.75rem', color: '#166534', fontWeight: '600' }}>
-                Enable Mobile Device Push Alerts
-              </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <div
+                style={{
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '50%',
+                  background: '#dcfce7',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <Bell size={16} color="#047857" />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.80rem', color: '#065f46', fontWeight: '800' }}>
+                  Enable Chrome Job Notifications
+                </div>
+                <div style={{ fontSize: '0.70rem', color: '#047857', opacity: 0.9 }}>
+                  புதிய வேலைவாய்ப்புகள் வந்தவுடன் Chrome Alert பெறவும்
+                </div>
+              </div>
             </div>
             <button
               onClick={handleEnablePush}
               style={{
-                background: '#047857',
+                background: 'linear-gradient(135deg, #059669 0%, #047857 100%)',
                 color: 'white',
                 border: 'none',
                 borderRadius: '8px',
-                padding: '5px 10px',
-                fontSize: '0.72rem',
-                fontWeight: '700',
+                padding: '7px 12px',
+                fontSize: '0.75rem',
+                fontWeight: '800',
                 cursor: 'pointer',
-                whiteSpace: 'nowrap'
+                whiteSpace: 'nowrap',
+                boxShadow: '0 2px 6px rgba(4, 120, 87, 0.25)',
+                flexShrink: 0
               }}
             >
               Turn On
             </button>
           </div>
-        )}
+        ) : permissionStatus === 'granted' ? (
+          <div
+            style={{
+              padding: '7px 18px',
+              background: '#f8fafc',
+              borderBottom: '1px solid #f1f5f9',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.72rem',
+              color: '#059669',
+              fontWeight: '700'
+            }}
+          >
+            <CheckCircle size={14} color="#059669" />
+            <span>Chrome Notifications Active (New job alerts sent directly to your device)</span>
+          </div>
+        ) : null}
 
-        {/* Category Filter Chips */}
-        <div
-          style={{
-            padding: '10px 16px',
-            borderBottom: '1px solid #f1f5f9',
-            display: 'flex',
-            gap: '6px',
-            overflowX: 'auto',
-            background: '#fafafa',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <button
-            onClick={() => setFilter('all')}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '20px',
-              border: filter === 'all' ? '1.5px solid #047857' : '1px solid #e2e8f0',
-              background: filter === 'all' ? '#ecfdf5' : 'white',
-              color: filter === 'all' ? '#047857' : '#64748b',
-              fontSize: '0.75rem',
-              fontWeight: '700',
-              cursor: 'pointer'
-            }}
-          >
-            All {unreadCounts.total > 0 && `(${unreadCounts.total})`}
-          </button>
-          <button
-            onClick={() => setFilter('home')}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '20px',
-              border: filter === 'home' ? '1.5px solid #047857' : '1px solid #e2e8f0',
-              background: filter === 'home' ? '#ecfdf5' : 'white',
-              color: filter === 'home' ? '#047857' : '#64748b',
-              fontSize: '0.75rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px'
-            }}
-          >
-            <Home size={13} /> Home {unreadCounts.home > 0 && `(${unreadCounts.home})`}
-          </button>
-          <button
-            onClick={() => setFilter('apply')}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '20px',
-              border: filter === 'apply' ? '1.5px solid #047857' : '1px solid #e2e8f0',
-              background: filter === 'apply' ? '#ecfdf5' : 'white',
-              color: filter === 'apply' ? '#047857' : '#64748b',
-              fontSize: '0.75rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px'
-            }}
-          >
-            <FileText size={13} /> Apply {unreadCounts.apply > 0 && `(${unreadCounts.apply})`}
-          </button>
-          <button
-            onClick={() => setFilter('jobs')}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '20px',
-              border: filter === 'jobs' ? '1.5px solid #047857' : '1px solid #e2e8f0',
-              background: filter === 'jobs' ? '#ecfdf5' : 'white',
-              color: filter === 'jobs' ? '#047857' : '#64748b',
-              fontSize: '0.75rem',
-              fontWeight: '700',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px'
-            }}
-          >
-            <Briefcase size={13} /> Jobs {unreadCounts.jobs > 0 && `(${unreadCounts.jobs})`}
-          </button>
-        </div>
-
-        {/* Notification List Body */}
+        {/* Notification List Body (Jobs Only, Clean Card UI - No Nav Bar Appearance) */}
         <div
           style={{
             flex: 1,
             overflowY: 'auto',
-            padding: '12px 16px',
+            padding: '14px 16px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '10px'
+            gap: '12px',
+            backgroundColor: '#f8fafc'
           }}
         >
-          {filteredNotifications.length === 0 ? (
+          {notifications.length === 0 ? (
             <div
               style={{
-                padding: '40px 20px',
+                padding: '48px 20px',
                 textAlign: 'center',
-                color: '#94a3b8'
+                color: '#94a3b8',
+                background: '#ffffff',
+                borderRadius: '16px',
+                border: '1px dashed #cbd5e1'
               }}
             >
-              <CheckCircle size={42} style={{ color: '#10b981', margin: '0 auto 12px', opacity: 0.6 }} />
-              <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: '700', color: '#475569' }}>
-                No notifications in this category
+              <div
+                style={{
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '50%',
+                  background: '#f0fdf4',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  margin: '0 auto 14px'
+                }}
+              >
+                <Briefcase size={28} style={{ color: '#10b981' }} />
+              </div>
+              <h4 style={{ margin: 0, fontSize: '0.96rem', fontWeight: '800', color: '#1e293b' }}>
+                தற்போது புதிய வேலைவாய்ப்புகள் இல்லை
               </h4>
-              <p style={{ margin: '4px 0 0', fontSize: '0.8rem' }}>
-                You are up to date on all latest announcements!
+              <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                புதிய அரசு & தனியார் வேலைவாய்ப்புகள் அறிவிக்கப்பட்டதும் இங்கே தோன்றும் மற்றும் Chrome Notification மூலம் உடனடியாக தெரிவிக்கப்படும்!
               </p>
             </div>
           ) : (
-            filteredNotifications.map((item) => (
+            notifications.map((item) => (
               <div
                 key={item.id}
                 onClick={() => onSelectNotification(item)}
                 style={{
-                  background: item.isNew ? '#f0fdf4' : '#ffffff',
-                  border: item.isNew ? '1.5px solid #a7f3d0' : '1px solid #e2e8f0',
+                  background: item.isNew ? '#ffffff' : '#ffffff',
+                  border: item.isNew ? '1.5px solid #10b981' : '1px solid #e2e8f0',
                   borderRadius: '14px',
-                  padding: '12px 14px',
+                  padding: '14px 16px',
                   display: 'flex',
-                  alignItems: 'flex-start',
-                  justifyContent: 'space-between',
-                  gap: '12px',
+                  flexDirection: 'column',
+                  gap: '8px',
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  position: 'relative'
+                  transition: 'all 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+                  position: 'relative',
+                  boxShadow: item.isNew ? '0 4px 12px rgba(16, 185, 129, 0.12)' : '0 2px 4px rgba(0,0,0,0.03)'
                 }}
                 onMouseEnter={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-1px)';
-                  e.currentTarget.style.boxShadow = '0 6px 14px rgba(0,0,0,0.06)';
+                  e.currentTarget.style.transform = 'translateY(-2px)';
+                  e.currentTarget.style.boxShadow = '0 8px 20px rgba(0,0,0,0.08)';
+                  e.currentTarget.style.borderColor = '#047857';
                 }}
                 onMouseLeave={(e) => {
                   e.currentTarget.style.transform = 'translateY(0)';
-                  e.currentTarget.style.boxShadow = 'none';
+                  e.currentTarget.style.boxShadow = item.isNew ? '0 4px 12px rgba(16, 185, 129, 0.12)' : '0 2px 4px rgba(0,0,0,0.03)';
+                  e.currentTarget.style.borderColor = item.isNew ? '#10b981' : '#e2e8f0';
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '8px',
-                      background: item.isNew ? '#dcfce7' : '#f1f5f9',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0
-                    }}
-                  >
-                    {getCategoryIcon(item.category)}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
-                      <span
-                        style={{
-                          fontSize: '0.65rem',
-                          fontWeight: '800',
-                          padding: '2px 6px',
-                          borderRadius: '6px',
-                          background: item.isNew ? '#047857' : '#64748b',
-                          color: 'white'
-                        }}
-                      >
-                        {item.categoryBadge}
-                      </span>
-                      {item.isNew && (
-                        <span
-                          style={{
-                            fontSize: '0.62rem',
-                            fontWeight: '900',
-                            padding: '2px 5px',
-                            borderRadius: '6px',
-                            background: '#ef4444',
-                            color: 'white',
-                            animation: 'pulseScale 1.8s infinite'
-                          }}
-                        >
-                          NEW
-                        </span>
-                      )}
-                    </div>
-
-                    <h4
+                {/* Top Row: Category Badge & Date */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span
                       style={{
-                        margin: '3px 0 2px 0',
-                        fontSize: '0.86rem',
-                        fontWeight: '700',
-                        color: '#1e293b',
-                        lineHeight: '1.3'
+                        fontSize: '0.68rem',
+                        fontWeight: '800',
+                        padding: '2px 8px',
+                        borderRadius: '6px',
+                        background: '#dcfce7',
+                        color: '#065f46',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px'
                       }}
                     >
-                      {item.title}
-                    </h4>
-                    {item.description && (
-                      <p
+                      <Briefcase size={12} color="#047857" />
+                      வேலைவாய்ப்பு (Job Alert)
+                    </span>
+                    {item.isNew && (
+                      <span
                         style={{
-                          margin: 0,
-                          fontSize: '0.74rem',
-                          color: '#64748b',
-                          lineHeight: '1.35',
-                          display: '-webkit-box',
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient: 'vertical',
-                          overflow: 'hidden'
+                          fontSize: '0.62rem',
+                          fontWeight: '900',
+                          padding: '2px 6px',
+                          borderRadius: '6px',
+                          background: '#ef4444',
+                          color: 'white',
+                          boxShadow: '0 2px 6px rgba(239, 68, 68, 0.35)'
                         }}
                       >
-                        {item.description}
-                      </p>
+                        NEW
+                      </span>
                     )}
                   </div>
+
+                  <span style={{ fontSize: '0.70rem', color: '#94a3b8', fontWeight: '600' }}>
+                    {item.date}
+                  </span>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', alignSelf: 'center', color: '#047857' }}>
-                  <ChevronRight size={18} />
+                {/* Job Title */}
+                <h4
+                  style={{
+                    margin: 0,
+                    fontSize: '0.92rem',
+                    fontWeight: '800',
+                    color: '#0f172a',
+                    lineHeight: '1.35'
+                  }}
+                >
+                  {item.title}
+                </h4>
+
+                {/* Job Short Description */}
+                {item.description && (
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '0.76rem',
+                      color: '#475569',
+                      lineHeight: '1.4',
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden'
+                    }}
+                  >
+                    {item.description}
+                  </p>
+                )}
+
+                {/* Bottom Row: Last Date & Action Link */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginTop: '2px',
+                    paddingTop: '8px',
+                    borderTop: '1px solid #f1f5f9'
+                  }}
+                >
+                  {item.endDate ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#d97706', fontWeight: '700' }}>
+                      <Calendar size={13} />
+                      <span>கடைசி நாள்: {item.endDate}</span>
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: '#059669', fontWeight: '700' }}>
+                      <Sparkles size={13} />
+                      <span>ஆன்லைனில் விண்ணப்பிக்கலாம்</span>
+                    </div>
+                  )}
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      fontSize: '0.74rem',
+                      fontWeight: '800',
+                      color: '#047857'
+                    }}
+                  >
+                    <span>விவரம் பார்க்க (View Job)</span>
+                    <ChevronRight size={15} />
+                  </div>
                 </div>
               </div>
             ))
@@ -434,15 +417,16 @@ export default function NotificationModal({
         {/* Bottom Footer Note */}
         <div
           style={{
-            padding: '10px 16px',
+            padding: '11px 16px',
             borderTop: '1px solid #f1f5f9',
-            background: '#fafafa',
-            fontSize: '0.72rem',
+            background: '#ffffff',
+            fontSize: '0.74rem',
             color: '#64748b',
-            textAlign: 'center'
+            textAlign: 'center',
+            fontWeight: '600'
           }}
         >
-          💡 Tip: Tap any notification to open and apply directly!
+          💡 வேலைவாய்ப்பின் தகுதி மற்றும் கல்வி விவரங்களை காண கிளிக் செய்யவும்
         </div>
       </div>
     </div>

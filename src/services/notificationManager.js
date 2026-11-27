@@ -1,25 +1,22 @@
 // Notification Manager for Subi e-Sevai
-// Tracks newly added Home posts, Application forms, Job alerts, and Announcements
+// Dedicated to tracking and alerting for new Job Openings (Chrome Push & Web Notifications)
 
 const STORAGE_KEY = 'subi_seen_records';
 const NOTIFICATION_PERMISSION_KEY = 'subi_push_enabled';
 
 export function getSeenState() {
-  if (typeof window === 'undefined') return { posts: [], forms: [], jobs: [], announcements: [] };
+  if (typeof window === 'undefined') return { jobs: [] };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { posts: [], forms: [], jobs: [], announcements: [], initialized: false };
+    if (!raw) return { jobs: [], initialized: false };
     const parsed = JSON.parse(raw);
     return {
-      posts: Array.isArray(parsed.posts) ? parsed.posts : [],
-      forms: Array.isArray(parsed.forms) ? parsed.forms : [],
       jobs: Array.isArray(parsed.jobs) ? parsed.jobs : [],
-      announcements: Array.isArray(parsed.announcements) ? parsed.announcements : [],
-      initialized: true
+      initialized: !!parsed.initialized
     };
   } catch (err) {
     console.error('[NotificationManager] Error reading storage:', err);
-    return { posts: [], forms: [], jobs: [], announcements: [], initialized: false };
+    return { jobs: [], initialized: false };
   }
 }
 
@@ -27,10 +24,7 @@ export function saveSeenState(state) {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
-      posts: state.posts || [],
-      forms: state.forms || [],
       jobs: state.jobs || [],
-      announcements: state.announcements || [],
       initialized: true,
       lastUpdated: Date.now()
     }));
@@ -60,76 +54,26 @@ function formatNotificationDate(rawDate) {
   }
 }
 
-// Computes unread counts and formats a unified feed of notifications
+// Computes unread counts and formats a dedicated feed of Job Notifications
 export function computeNotifications(posts = [], forms = [], jobs = [], announcements = []) {
   const seen = getSeenState();
 
   // If this is the user's first visit, initialize seen state to avoid overwhelming them,
-  // but leave the latest 1 item in each category as a "New" sample
+  // but leave the latest 1 job as a "New" sample
   if (!seen.initialized) {
-    const postIds = posts.map(p => String(p.id || p.title));
-    const formIds = forms.map(f => String(f.id || f.title));
     const jobIds = jobs.map(j => String(j.id || j.title));
-    const annIds = announcements.map(a => String(a.id || a.title));
-
-    // Keep the most recent 1 item unread for exploration
     const initSeen = {
-      posts: postIds.slice(1),
-      forms: formIds.slice(1),
       jobs: jobIds.slice(1),
-      announcements: annIds.slice(1),
       initialized: true
     };
     saveSeenState(initSeen);
     return computeNotifications(posts, forms, jobs, announcements);
   }
 
-  const seenPosts = new Set(seen.posts);
-  const seenForms = new Set(seen.forms);
   const seenJobs = new Set(seen.jobs);
-  const seenAnnouncements = new Set(seen.announcements);
-
   const notifications = [];
 
-  // 1. Home Posts
-  posts.forEach(p => {
-    const key = String(p.id || p.title);
-    const isNew = !seenPosts.has(key);
-    notifications.push({
-      id: `post_${key}`,
-      rawId: p.id,
-      category: 'home',
-      categoryLabel: 'Home Update',
-      categoryBadge: '🏠 Home',
-      title: p.title || 'New Announcement Posted',
-      description: p.description || p.content || '',
-      date: formatNotificationDate(p.created_at || p.date),
-      isNew,
-      actionTab: 'home',
-      linkUrl: `/user?tab=home#post-${p.id}`
-    });
-  });
-
-  // 2. Application Services / Forms
-  forms.forEach(f => {
-    const key = String(f.id || f.title);
-    const isNew = !seenForms.has(key);
-    notifications.push({
-      id: `form_${key}`,
-      rawId: f.id,
-      category: 'apply',
-      categoryLabel: 'E-Sevai Service',
-      categoryBadge: '📝 Apply',
-      title: f.title || f.service_name || 'New Application Form',
-      description: f.description || `Apply for ${f.title} online`,
-      date: formatNotificationDate(f.created_at || f.date),
-      isNew,
-      actionTab: 'apply',
-      linkUrl: `/user?tab=apply&formId=${f.id}`
-    });
-  });
-
-  // 3. Job Alerts
+  // ONLY Job Alerts are tracked and included as notifications
   jobs.forEach(j => {
     const key = String(j.id || j.title);
     const isNew = !seenJobs.has(key);
@@ -141,42 +85,28 @@ export function computeNotifications(posts = [], forms = [], jobs = [], announce
       categoryBadge: '💼 Job Alert',
       title: j.title || 'New Vacancy Announcement',
       description: j.description || j.short_desc || `Recruitment: ${j.title}`,
-      date: formatNotificationDate(j.created_at || j.date || j.last_date),
+      date: formatNotificationDate(j.created_at || j.date || j.start_date),
+      startDate: j.start_date || '',
+      endDate: j.end_date || '',
+      applyUrl: j.apply_url || '',
+      buttonName: j.button_name || 'Apply',
       isNew,
       actionTab: 'jobs',
       linkUrl: `/user?tab=jobs&jobId=${j.id}`
     });
   });
 
-  // 4. Announcements / Ads
-  announcements.forEach(a => {
-    const key = String(a.id || a.title);
-    const isNew = !seenAnnouncements.has(key);
-    notifications.push({
-      id: `ann_${key}`,
-      rawId: a.id,
-      category: 'announcements',
-      categoryLabel: 'Notice',
-      categoryBadge: '📢 Alert',
-      title: a.title || 'Official Notice',
-      description: a.message || a.content || '',
-      date: formatNotificationDate(a.created_at || a.date),
-      isNew,
-      actionTab: 'home',
-      linkUrl: `/user?tab=home`
-    });
-  });
-
   // Sort: Newest / Unread items first
   notifications.sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
 
+  const unreadJobs = notifications.filter(n => n.isNew).length;
   const unreadCounts = {
-    home: notifications.filter(n => n.category === 'home' && n.isNew).length,
-    apply: notifications.filter(n => n.category === 'apply' && n.isNew).length,
-    jobs: notifications.filter(n => n.category === 'jobs' && n.isNew).length,
-    announcements: notifications.filter(n => n.category === 'announcements' && n.isNew).length
+    home: 0,
+    apply: 0,
+    jobs: unreadJobs,
+    announcements: 0,
+    total: unreadJobs
   };
-  unreadCounts.total = unreadCounts.home + unreadCounts.apply + unreadCounts.jobs + unreadCounts.announcements;
 
   return { notifications, unreadCounts };
 }
@@ -184,16 +114,13 @@ export function computeNotifications(posts = [], forms = [], jobs = [], announce
 // Mark all items of a particular category as seen
 export function markCategorySeen(category, items = []) {
   const seen = getSeenState();
-  const catKey = category === 'home' ? 'posts' : category;
-  if (!seen[catKey]) seen[catKey] = [];
-
-  const existing = new Set(seen[catKey]);
+  const existing = new Set(seen.jobs || []);
   items.forEach(it => {
     const k = String(it.id || it.title || it.rawId);
     if (k) existing.add(k);
   });
 
-  seen[catKey] = Array.from(existing);
+  seen.jobs = Array.from(existing);
   saveSeenState(seen);
 
   if (typeof window !== 'undefined') {
@@ -204,10 +131,7 @@ export function markCategorySeen(category, items = []) {
 // Mark all items as seen
 export function markAllSeen(posts = [], forms = [], jobs = [], announcements = []) {
   saveSeenState({
-    posts: posts.map(p => String(p.id || p.title)),
-    forms: forms.map(f => String(f.id || f.title)),
     jobs: jobs.map(j => String(j.id || j.title)),
-    announcements: announcements.map(a => String(a.id || a.title)),
     initialized: true
   });
 
@@ -216,7 +140,7 @@ export function markAllSeen(posts = [], forms = [], jobs = [], announcements = [
   }
 }
 
-// Request Native Web Push / Mobile Browser Notification Permission
+// Request Native Web Push / Chrome Browser Notification Permission
 export async function requestMobileNotificationPermission() {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
@@ -227,8 +151,9 @@ export async function requestMobileNotificationPermission() {
     if (permission === 'granted') {
       localStorage.setItem(NOTIFICATION_PERMISSION_KEY, 'true');
       sendDeviceNotification(
-        '🔔 Subi e-Sevai Notifications Active!',
-        'You will now receive automatic notifications whenever new services or jobs are posted.'
+        '💼 Job Alerts Activated! (Chrome Alerts)',
+        'You will now receive instant Chrome notifications whenever new government and technical jobs are posted.',
+        '/user?tab=jobs'
       );
     }
     return permission;
@@ -244,13 +169,13 @@ export function isMobileNotificationEnabled() {
   return Notification.permission === 'granted';
 }
 
-// Send native mobile device / browser notification
-export function sendDeviceNotification(title, body, url = '/') {
+// Send native mobile device / Chrome browser notification
+export function sendDeviceNotification(title, body, url = '/user?tab=jobs') {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
 
   try {
-    // Try service worker notification first (better on mobile Android)
+    const targetUrl = url || '/user?tab=jobs';
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
       navigator.serviceWorker.ready.then(reg => {
         reg.showNotification(title, {
@@ -258,15 +183,31 @@ export function sendDeviceNotification(title, body, url = '/') {
           icon: '/whatsbro_logo.png',
           badge: '/favicon.png',
           vibrate: [200, 100, 200],
-          tag: 'subi-notification',
+          tag: 'subi-job-alert',
           renotify: true,
-          data: { url: url || '/' }
+          data: { url: targetUrl }
         });
       }).catch(() => {
-        new Notification(title, { body, icon: '/whatsbro_logo.png' });
+        const notif = new Notification(title, {
+          body,
+          icon: '/whatsbro_logo.png',
+          tag: 'subi-job-alert'
+        });
+        notif.onclick = () => {
+          window.focus();
+          window.location.href = targetUrl;
+        };
       });
     } else {
-      new Notification(title, { body, icon: '/whatsbro_logo.png' });
+      const notif = new Notification(title, {
+        body,
+        icon: '/whatsbro_logo.png',
+        tag: 'subi-job-alert'
+      });
+      notif.onclick = () => {
+        window.focus();
+        window.location.href = targetUrl;
+      };
     }
   } catch (err) {
     console.warn('[NotificationManager] Native notification error:', err);

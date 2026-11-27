@@ -1,0 +1,22 @@
+[
+  {
+    "id": "inner-ad-1",
+    "title": "Subi e-Sevai - Online Job Application Assistance",
+    "imageUrl": "/banners/subi_esevai_banner.png",
+    "targetUrl": "https://wa.me/919787973615?text=Hello%20Subi%20e-Sevai,%20I%20want%20to%20apply%20for%20this%20job%20online",
+    "buttonText": "Apply via Subi e-Sevai / வாட்ஸ்அப் உதவி",
+    "enabled": false,
+    "aspectRatio": "16:9",
+    "createdAt": "2026-11-24T16:50:00.000Z"
+  },
+  {
+    "id": "inner-ad-2",
+    "title": "PAN Card & Ration Card Smart Services",
+    "imageUrl": "/banners/subi_pancard_banner.png",
+    "targetUrl": "/user?tab=apply",
+    "buttonText": "Apply Online / விண்ணப்பிக்க",
+    "enabled": false,
+    "aspectRatio": "16:9",
+    "createdAt": "2026-11-24T16:50:00.000Z"
+  }
+]

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { Home, Plus, Users, Package, Megaphone, FileText, CheckCircle, Briefcase, X, Bot } from 'lucide-react';
+import { Home, Plus, Users, Package, Megaphone, FileText, CheckCircle, Briefcase, X, Bot, Info } from 'lucide-react';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import WhatsAppChatbot from './components/WhatsAppChatbot';
@@ -265,7 +265,7 @@ function PortalLayout() {
   const rawTab = searchParams.get('tab');
   const activeTab = isAdmin
     ? (['posts', 'forms', 'users', 'jobs', 'products', 'announcements', 'settings', 'og', 'chatbot'].includes(rawTab) ? rawTab : 'posts')
-    : (['home', 'apply', 'jobs', 'status'].includes(rawTab) ? rawTab : 'home');
+    : (['home', 'apply', 'jobs', 'info', 'status'].includes(rawTab) ? rawTab : 'home');
 
   // Notification center state
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
@@ -321,9 +321,9 @@ function PortalLayout() {
         const newest = computed.notifications.find(n => n.isNew);
         if (newest) {
           sendDeviceNotification(
-            `🔔 New ${newest.categoryLabel}`,
-            newest.title,
-            newest.linkUrl
+            `💼 New Job Alert: ${newest.title}`,
+            newest.description || 'New recruitment announced. Click to view vacancy details and apply.',
+            newest.linkUrl || `/user?tab=jobs&jobId=${newest.rawId}`
           );
         }
       }
@@ -377,19 +377,8 @@ function PortalLayout() {
 
   const handleSelectNotification = (item) => {
     setIsNotificationOpen(false);
-    if (item.category === 'home') {
-      markCategorySeen('posts', [{ id: item.rawId }]);
-      setSearchParams({ tab: 'home' });
-    } else if (item.category === 'apply') {
-      markCategorySeen('forms', [{ id: item.rawId }]);
-      setSearchParams({ tab: 'apply', formId: item.rawId });
-    } else if (item.category === 'jobs') {
-      markCategorySeen('jobs', [{ id: item.rawId }]);
-      setSearchParams({ tab: 'jobs', jobId: item.rawId });
-    } else if (item.category === 'announcements') {
-      markCategorySeen('announcements', [{ id: item.rawId }]);
-      setSearchParams({ tab: 'home' });
-    }
+    markCategorySeen('jobs', [{ id: item.rawId }]);
+    setSearchParams({ tab: 'jobs', jobId: item.rawId });
   };
 
   const handleMarkAllAsRead = () => {
@@ -622,11 +611,11 @@ function PortalLayout() {
                 <span>Job Alerts</span>
               </button>
               <button
-                onClick={() => handleTabChange('status')}
-                className={`bottom-nav-item ${activeTab === 'status' ? 'active' : ''}`}
+                onClick={() => handleTabChange('info')}
+                className={`bottom-nav-item ${activeTab === 'info' || activeTab === 'status' ? 'active' : ''}`}
               >
-                <CheckCircle className="bottom-nav-icon" size={20} />
-                <span>Status Check</span>
+                <Info className="bottom-nav-icon" size={20} />
+                <span>Info</span>
               </button>
             </div>
           )

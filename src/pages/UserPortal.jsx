@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import defaultCoverImg from '../assets/default-cover.jpg';
+import defaultJobDetailsAd from '../config/jobDetailsAd.json';
+import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
+import defaultInfoItems from '../config/infoItems.json';
 import { useSearchParams } from 'react-router-dom';
 import {
   getPosts,
@@ -19,6 +22,9 @@ import {
   uploadFileToDrive,
   getSettings,
   getAnnouncements,
+  getJobDetailsAds,
+  getJobDetailsInnerAds,
+  getInfoItems,
   checkAadhar
 } from '../services/db';
 import {
@@ -50,7 +56,8 @@ import {
   Search,
   Layers,
   Grid,
-  Tag
+  Tag,
+  Info
 } from 'lucide-react';
 import PWAInstaller from '../components/PWAInstaller';
 
@@ -562,6 +569,68 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
 
   const [selectedJobDetails, setSelectedJobDetails] = useState(null);
 
+  // --- INFO HUB STATES (Frontend config: infoItems.json) ---
+  const [infoItems, setInfoItems] = useState(() => defaultInfoItems || []);
+  const [selectedInfoDetails, setSelectedInfoDetails] = useState(null);
+  const [infoSearchQuery, setInfoSearchQuery] = useState('');
+  const [infoActiveCategory, setInfoActiveCategory] = useState('all');
+  const [showStatusLookupInInfo, setShowStatusLookupInInfo] = useState(false);
+
+  // Job Details 5s Watch & 5s Auto-Close Interstitial Ad States (Frontend config: jobDetailsAd.json)
+  const [jobAds, setJobAds] = useState(() => defaultJobDetailsAd || []);
+  const [jobDetailsInnerAds, setJobDetailsInnerAds] = useState(() => defaultJobDetailsInnerAd || []);
+  const [showJobAdModal, setShowJobAdModal] = useState(false);
+  const [jobAdLoadingProgress, setJobAdLoadingProgress] = useState(0);
+  const [jobAdTimerCount, setJobAdTimerCount] = useState(5);
+  const [currentJobAd, setCurrentJobAd] = useState(null);
+
+  // 5-Second Watch Timer on Job Details view: triggers popup after 5 seconds of watching job details
+  useEffect(() => {
+    if (!selectedJobDetails) {
+      setShowJobAdModal(false);
+      setJobAdLoadingProgress(0);
+      setJobAdTimerCount(5);
+      return;
+    }
+
+    const activeAd = jobAds.find(ad => ad.enabled) || (jobAds.length > 0 && jobAds[0].enabled ? jobAds[0] : null);
+    if (!activeAd || !activeAd.imageUrl) return;
+
+    const watchDelayMs = (Number(activeAd.watchSeconds) || 5) * 1000;
+    const timer = setTimeout(() => {
+      setCurrentJobAd(activeAd);
+      setShowJobAdModal(true);
+      setJobAdTimerCount(5);
+      setJobAdLoadingProgress(0);
+    }, watchDelayMs);
+
+    return () => clearTimeout(timer);
+  }, [selectedJobDetails, jobAds]);
+
+  // 5-Second Loading Countdown on Ad Image: automatically closes the ad image when 5 seconds finish!
+  useEffect(() => {
+    if (!showJobAdModal) return;
+
+    const startTime = Date.now();
+    const durationMs = 5000;
+
+    const interval = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const remainingSec = Math.max(0, Math.ceil((durationMs - elapsed) / 1000));
+      const progressPercent = Math.min(100, (elapsed / durationMs) * 100);
+
+      setJobAdTimerCount(remainingSec);
+      setJobAdLoadingProgress(progressPercent);
+
+      if (elapsed >= durationMs) {
+        clearInterval(interval);
+        setShowJobAdModal(false); // Automatically closes!
+      }
+    }, 50);
+
+    return () => clearInterval(interval);
+  }, [showJobAdModal]);
+
   // Always auto-scroll window and containers to top on form selection, wizard step change, or tab change
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -758,6 +827,14 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     getSettings().then(data => {
       if (data) setSystemSettings(data);
     }).catch(err => console.error('Failed to load settings', err));
+    getInfoItems().then(data => {
+      if (Array.isArray(data) && data.length > 0) setInfoItems(data);
+    }).catch(err => console.warn('Could not load info items:', err));
+
+    getJobDetailsAds().then(data => {
+      if (Array.isArray(data) && data.length > 0) setJobAds(data);
+    }).catch(err => console.warn('Could not load job ads:', err));
+
     getAnnouncements().then(data => {
       if (data) {
         const activeAnns = data.filter(a => String(a.enabled).toLowerCase() === 'true');
@@ -829,6 +906,16 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
 
     const targetFormId = (routeType === 'form' ? routeId : '') || queryFormId;
     const targetJobId = (routeType === 'job' ? routeId : '') || queryJobId;
+    const queryInfoId = searchParams.get('infoId');
+    if (queryInfoId && infoItems.length > 0) {
+      const targetInfo = infoItems.find(i => String(i.id).toLowerCase() === queryInfoId.toLowerCase());
+      if (targetInfo && (!selectedInfoDetails || String(selectedInfoDetails.id) !== String(targetInfo.id))) {
+        if (activeTab !== 'info') {
+          // setSearchParams({ tab: 'info', infoId: queryInfoId });
+        }
+        setSelectedInfoDetails(targetInfo);
+      }
+    }
     const targetPostId = (routeType === 'post' ? routeId : '') || queryPostId;
 
     if (targetFormId && forms.length > 0) {
@@ -875,6 +962,252 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
         window.history.pushState({}, '', '/user?tab=apply');
       }
     } catch (e) {}
+  };
+
+  
+  // --- RICH CONTENT RENDERER FOR INFO ITEMS (Headings h1-h4, Table, Line-Specific Img, Links) ---
+  const renderRichInfoContent = (contentData) => {
+    if (!contentData) return null;
+
+    let blocks = [];
+    if (Array.isArray(contentData)) {
+      blocks = contentData;
+    } else if (typeof contentData === 'string') {
+      try {
+        const parsed = JSON.parse(contentData);
+        if (Array.isArray(parsed)) blocks = parsed;
+        else blocks = [{ type: 'p', text: contentData }];
+      } catch (e) {
+        // Fallback for string
+        blocks = contentData.split('\n\n').map(line => {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('# ')) return { type: 'h1', text: trimmed.slice(2) };
+          if (trimmed.startsWith('## ')) return { type: 'h2', text: trimmed.slice(3) };
+          if (trimmed.startsWith('### ')) return { type: 'h3', text: trimmed.slice(4) };
+          if (trimmed.startsWith('#### ')) return { type: 'h4', text: trimmed.slice(5) };
+          return { type: 'p', text: trimmed };
+        });
+      }
+    }
+
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', margin: '14px 0' }}>
+        {blocks.map((block, bIdx) => {
+          const type = (block.type || 'p').toLowerCase();
+          const text = block.text || block.content || '';
+
+          if (type === 'h1') {
+            return (
+              <h1
+                key={bIdx}
+                style={{
+                  fontSize: '1.35rem',
+                  fontWeight: 800,
+                  color: '#0f172a',
+                  margin: '18px 0 6px 0',
+                  lineHeight: '1.35',
+                  borderLeft: '4px solid var(--primary)',
+                  paddingLeft: '12px',
+                  background: 'linear-gradient(90deg, rgba(16, 185, 129, 0.08), transparent)',
+                  padding: '8px 12px',
+                  borderRadius: '0 8px 8px 0'
+                }}
+              >
+                {text}
+              </h1>
+            );
+          }
+
+          if (type === 'h2') {
+            return (
+              <h2
+                key={bIdx}
+                style={{
+                  fontSize: '1.18rem',
+                  fontWeight: 800,
+                  color: '#1e293b',
+                  margin: '16px 0 6px 0',
+                  borderBottom: '2px solid #e2e8f0',
+                  paddingBottom: '6px'
+                }}
+              >
+                {text}
+              </h2>
+            );
+          }
+
+          if (type === 'h3') {
+            return (
+              <h3
+                key={bIdx}
+                style={{
+                  fontSize: '1.05rem',
+                  fontWeight: 700,
+                  color: '#334155',
+                  margin: '12px 0 4px 0',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}
+              >
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: 'var(--primary)', display: 'inline-block' }}></span>
+                {text}
+              </h3>
+            );
+          }
+
+          if (type === 'h4') {
+            return (
+              <h4
+                key={bIdx}
+                style={{
+                  fontSize: '0.94rem',
+                  fontWeight: 700,
+                  color: '#475569',
+                  margin: '10px 0 4px 0'
+                }}
+              >
+                {text}
+              </h4>
+            );
+          }
+
+          if (type === 'table') {
+            const headers = block.headers || [];
+            const rows = block.rows || [];
+            return (
+              <div
+                key={bIdx}
+                style={{
+                  margin: '16px 0',
+                  borderRadius: '12px',
+                  border: '1px solid #cbd5e1',
+                  overflow: 'hidden',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.03)'
+                }}
+              >
+                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.84rem' }}>
+                    {headers.length > 0 && (
+                      <thead>
+                        <tr style={{ background: '#f8fafc', borderBottom: '2px solid #cbd5e1' }}>
+                          {headers.map((h, hIdx) => (
+                            <th key={hIdx} style={{ padding: '10px 14px', fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                    )}
+                    <tbody>
+                      {rows.map((row, rIdx) => (
+                        <tr
+                          key={rIdx}
+                          style={{
+                            background: rIdx % 2 === 0 ? '#ffffff' : '#f8fafc',
+                            borderBottom: rIdx < rows.length - 1 ? '1px solid #e2e8f0' : 'none'
+                          }}
+                        >
+                          {Array.isArray(row) ? row.map((cell, cIdx) => (
+                            <td key={cIdx} style={{ padding: '10px 14px', color: '#334155', verticalAlign: 'top', fontWeight: cIdx === 0 ? 600 : 400 }}>
+                              {cell}
+                            </td>
+                          )) : (
+                            <td style={{ padding: '10px 14px', color: '#334155' }}>{row}</td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          }
+
+          if (type === 'img' || type === 'image') {
+            const imgUrl = block.url || block.src || block.img_url || '';
+            const caption = block.caption || block.alt || '';
+            return (
+              <div
+                key={bIdx}
+                style={{
+                  margin: '16px 0',
+                  borderRadius: '14px',
+                  overflow: 'hidden',
+                  border: '1px solid #e2e8f0',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.05)',
+                  background: '#fafafa'
+                }}
+              >
+                <img
+                  src={typeof getImageUrl === 'function' ? getImageUrl(imgUrl) : imgUrl}
+                  alt={caption || 'Info Section Image'}
+                  style={{ width: '100%', height: 'auto', maxHeight: '380px', objectFit: 'contain', display: 'block', margin: '0 auto' }}
+                />
+                {caption && (
+                  <div style={{
+                    padding: '8px 14px',
+                    background: '#f8fafc',
+                    borderTop: '1px solid #e2e8f0',
+                    fontSize: '0.76rem',
+                    color: '#64748b',
+                    fontStyle: 'italic',
+                    textAlign: 'center'
+                  }}>
+                    📸 {caption}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (type === 'link') {
+            const url = block.url || block.link_url || '';
+            const label = block.label || block.link_label || block.text || url;
+            return (
+              <div key={bIdx} style={{ margin: '10px 0' }}>
+                <a
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    color: 'var(--primary)',
+                    fontWeight: 700,
+                    fontSize: '0.88rem',
+                    textDecoration: 'none',
+                    background: 'rgba(16, 185, 129, 0.08)',
+                    padding: '6px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(16, 185, 129, 0.2)'
+                  }}
+                >
+                  {label} <ExternalLink size={14} />
+                </a>
+              </div>
+            );
+          }
+
+          // Default Paragraph / text
+          return (
+            <p
+              key={bIdx}
+              style={{
+                fontSize: '0.92rem',
+                color: '#475569',
+                lineHeight: '1.7',
+                margin: '6px 0',
+                whiteSpace: 'pre-wrap'
+              }}
+            >
+              {text}
+            </p>
+          );
+        })}
+      </div>
+    );
   };
 
   const handleCloseJobDetails = () => {
@@ -4013,7 +4346,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                     </p>
 
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
-                      {parseDetailsDoc(selectedJobDetails.details_doc)}
+                      {parseDetailsDoc(selectedJobDetails.details_doc, jobDetailsInnerAds, setSelectedJobDetails, setSearchParams)}
                     </div>
 
                     {selectedJobDetails.apply_url && selectedJobDetails.apply_url.trim() !== '' && selectedJobDetails.apply_url.trim().toLowerCase() !== 'none' ? (
@@ -4131,234 +4464,393 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
           </div>
         )}
 
-        {/* --- TAB 3: APPLICATION STATUS CHECK --- */}
-        {activeTab === 'status' && (
-          <div style={{ padding: '0 16px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        {/* --- TAB 3: INFO HUB (அரசு தகவல்கள் & வழிகாட்டுதல்கள்) --- */}
+        {(activeTab === 'info' || activeTab === 'status') && (
+          <div style={{ padding: '0 8px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
             
-            {/* Status Search Card */}
-            <div className="premium-card scroll-reveal" data-scroll-reveal style={{ borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px', padding: '24px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
-                <CheckCircle size={24} style={{ color: 'var(--primary)' }} />
-                <div>
-                  <h3 style={{ fontSize: '1.2rem', fontWeight: 800, margin: 0, color: 'var(--text-light-main)' }}>Track Application Status</h3>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-light-muted)' }}>Search and view real-time status of your applied services</span>
-                </div>
-              </div>
+            {selectedInfoDetails ? (
+              /* --- INFO DETAILS VIEW (Rich JSON: Headings h1-h4, Table, Line Imgs, Links) --- */
+              <div className="desktop-grid-2">
+                <div style={{ gridColumn: 'span 2' }}>
+                  <div className="premium-card" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
+                    
+                    {/* Back Button */}
+                    <button
+                      onClick={() => setSelectedInfoDetails(null)}
+                      className="premium-btn premium-btn-secondary"
+                      style={{ width: 'fit-content', padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}
+                    >
+                      <ArrowLeft size={16} /> Back to Info (தகவல்கள்)
+                    </button>
 
-              <form onSubmit={handleStatusLookup} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                {/* Search Type Selector */}
-                <div style={{ display: 'flex', gap: '10px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
-                  <button
-                    type="button"
-                    onClick={() => { setLookupType('phone'); setLookupAadhar(''); }}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      fontSize: '0.8rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      background: lookupType === 'phone' ? 'white' : 'transparent',
-                      color: lookupType === 'phone' ? 'var(--primary)' : '#64748b',
-                      boxShadow: lookupType === 'phone' ? 'var(--shadow-sm)' : 'none'
-                    }}
-                  >
-                    Search by Phone
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setLookupType('aadhar'); setLookupPhone(''); }}
-                    style={{
-                      flex: 1,
-                      padding: '8px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      fontSize: '0.8rem',
-                      fontWeight: '700',
-                      cursor: 'pointer',
-                      background: lookupType === 'aadhar' ? 'white' : 'transparent',
-                      color: lookupType === 'aadhar' ? 'var(--primary)' : '#64748b',
-                      boxShadow: lookupType === 'aadhar' ? 'var(--shadow-sm)' : 'none'
-                    }}
-                  >
-                    Search by Aadhaar
-                  </button>
-                </div>
-
-                {/* Input Field */}
-                {lookupType === 'phone' ? (
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.8rem' }}>10-Digit Phone Number *</label>
-                    <input
-                      type="tel"
-                      value={lookupPhone}
-                      onChange={(e) => setLookupPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                      placeholder="e.g. 9876543210"
-                      className="premium-input"
-                      required
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.8rem' }}>12-Digit Aadhaar Number *</label>
-                    <input
-                      type="text"
-                      value={lookupAadhar}
-                      onChange={(e) => setLookupAadhar(e.target.value.replace(/\D/g, '').slice(0, 12))}
-                      placeholder="e.g. 123456789012"
-                      className="premium-input"
-                      required
-                    />
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={searchingStatus}
-                  className="premium-btn premium-btn-primary"
-                  style={{ padding: '12px', fontSize: '0.95rem', fontWeight: '800', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                >
-                  {searchingStatus ? 'Searching...' : 'Check Status'}
-                </button>
-              </form>
-            </div>
-
-            {/* Results Display */}
-            {searchingStatus ? (
-              renderMintGreenLoader("Searching Applications...")
-            ) : hasSearchedStatus && userApplications.length === 0 ? (
-              <div className="premium-card text-center scroll-reveal" data-scroll-reveal style={{ padding: '32px 20px', background: 'white', borderRadius: '16px' }}>
-                <AlertCircle size={40} style={{ color: '#94a3b8', margin: '0 auto 12px auto' }} />
-                <h4 style={{ margin: 0, fontSize: '1rem', color: '#334155' }}>No Applications Found</h4>
-                <p style={{ margin: '6px 0 0 0', fontSize: '0.8rem', color: '#64748b' }}>
-                  No application records matched your search criteria. Double check the entered Phone or Aadhaar number.
-                </p>
-              </div>
-            ) : userApplications.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <h4 style={{ fontSize: '0.95rem', fontWeight: '800', color: '#334155', margin: '0 0 4px 4px' }}>
-                  Application Records ({userApplications.length})
-                </h4>
-
-                {userApplications.map((app, idx) => {
-                  const targetForm = forms.find(f => f.id === app.form_id);
-                  const title = targetForm?.title || app.form_title || `Application #${app.id}`;
-                  const categoryName = targetForm?.category || app.category || 'General';
-                  const categoryMeta = getCategoryMeta(categoryName);
-                  const isDraft = app.payment_status === 'draft';
-                  const isPaid = app.payment_status === 'paid';
-                  const percent = Number(app.progress_percent) || 0;
-
-                  return (
-                    <div key={app.id} className="premium-card scroll-reveal" data-scroll-reveal style={{ padding: '20px', background: 'white', borderRadius: '16px', borderLeft: `6px solid ${isPaid ? '#10b981' : isDraft ? '#f59e0b' : '#3b82f6'}`, transitionDelay: `${(idx % 4) * 0.08}s` }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '8px' }}>
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                            <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 'bold' }}>ID: {app.id}</span>
-                            <span style={{ fontSize: '0.68rem', background: `${categoryMeta.accent}15`, color: categoryMeta.accent, border: `1px solid ${categoryMeta.accent}30`, padding: '1px 8px', borderRadius: '6px', fontWeight: '700', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                              {categoryMeta.icon} {categoryName}
-                            </span>
-                          </div>
-                          <h4 style={{ fontSize: '1.1rem', fontWeight: '800', color: '#1e293b', margin: '4px 0 0 0' }}>{title}</h4>
-                        </div>
-                        <span className={`badge ${isPaid ? 'badge-success' : isDraft ? 'badge-warning' : 'badge-info'}`} style={{ padding: '4px 10px', fontSize: '0.75rem', fontWeight: '800' }}>
-                          {(app.payment_status || 'Submitted').toUpperCase()}
-                        </span>
-                      </div>
-
-                      {app.submitted_at && (
-                        <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginBottom: '12px' }}>
-                          Submitted on: {formatDate(app.submitted_at)}
+                    {/* Category & Date Badge */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        color: 'var(--primary)',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        padding: '3px 10px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(16, 185, 129, 0.25)'
+                      }}>
+                        {selectedInfoDetails.category || 'Information'}
+                      </span>
+                      {selectedInfoDetails.date && (
+                        <span style={{ fontSize: '0.76rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Calendar size={13} /> {selectedInfoDetails.date}
                         </span>
                       )}
+                    </div>
 
-                      {/* Progress Bar */}
-                      <div style={{ margin: '12px 0' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', fontWeight: 'bold', marginBottom: '4px' }}>
-                          <span style={{ color: '#475569' }}>Progress</span>
-                          <span style={{ color: 'var(--primary)' }}>{percent}%</span>
-                        </div>
-                        <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-                          <div style={{ width: `${percent}%`, height: '100%', background: 'linear-gradient(90deg, #047857, #10b981)', transition: 'width 0.4s ease' }} />
-                        </div>
-                        {app.progress_desc && (
-                          <span style={{ fontSize: '0.75rem', color: '#64748b', display: 'block', marginTop: '6px', fontStyle: 'italic' }}>
-                            Status Note: {app.progress_desc}
-                          </span>
-                        )}
+                    {/* Title */}
+                    <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-light-main)', margin: '0', lineHeight: '1.35' }}>
+                      {selectedInfoDetails.title}
+                    </h2>
 
-                        {/* Uploaded Payment Proof Preview Card */}
-                        {app.payment_screenshot && (
-                          <div style={{ marginTop: '10px', padding: '10px 12px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                              <span style={{ fontSize: '0.75rem', color: '#166534', fontWeight: 'bold' }}>✅ Payment Proof Uploaded</span>
-                              <a
-                                href={getImageUrl(app.payment_screenshot)}
-                                target="_blank"
-                                rel="noreferrer"
-                                style={{ fontSize: '0.72rem', color: '#047857', fontWeight: 'bold', textDecoration: 'underline', display: 'flex', alignItems: 'center', gap: '3px' }}
-                              >
-                                <Eye size={12} /> View Proof
-                              </a>
+                    {/* Subtitle */}
+                    {selectedInfoDetails.subtitle && (
+                      <p style={{ color: '#64748b', fontSize: '0.94rem', lineHeight: '1.5', margin: 0 }}>
+                        {selectedInfoDetails.subtitle}
+                      </p>
+                    )}
+
+                    {/* Cover Image (if available) */}
+                    {selectedInfoDetails.img_url && (
+                      <div style={{ borderRadius: '14px', overflow: 'hidden', border: '1px solid rgba(0,0,0,0.06)', background: '#fafafa', width: '100%', maxHeight: '320px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '4px 0' }}>
+                        <img
+                          src={typeof getImageUrl === 'function' ? getImageUrl(selectedInfoDetails.img_url) : selectedInfoDetails.img_url}
+                          alt={selectedInfoDetails.title}
+                          style={{ width: '100%', height: 'auto', maxHeight: '320px', objectFit: 'cover' }}
+                        />
+                      </div>
+                    )}
+
+                    {/* Rich JSON Content Renderer (Headings h1-h4, Table, Line Imgs, Links) */}
+                    {renderRichInfoContent(selectedInfoDetails.content || selectedInfoDetails.sections)}
+
+                    {/* Bottom Action Row (Link URL, WhatsApp Share) */}
+                    <div style={{ marginTop: '20px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
+                      {selectedInfoDetails.link_url && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = selectedInfoDetails.link_url;
+                            if (url.startsWith('http://') || url.startsWith('https://')) {
+                              window.open(url, '_blank');
+                            } else if (url.startsWith('/user')) {
+                              const searchPart = url.split('?')[1];
+                              if (searchPart) setSearchParams(new URLSearchParams(searchPart));
+                            } else {
+                              window.open(url.startsWith('wa.me') ? ('https://' + url) : url, '_blank');
+                            }
+                          }}
+                          className="premium-btn premium-btn-primary"
+                          style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '14px', fontSize: '1rem', fontWeight: 800 }}
+                        >
+                          {selectedInfoDetails.link_label || 'Visit Official Link'} <ExternalLink size={18} />
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => handleWhatsAppShare(selectedInfoDetails.title, selectedInfoDetails.subtitle, window.location.href)}
+                        className="premium-btn premium-btn-primary"
+                        style={{ width: '52px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '10px' }}
+                        title="Share on WhatsApp"
+                      >
+                        <Share2 size={20} />
+                      </button>
+                    </div>
+
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* --- INFO LISTINGS VIEW (Like Job Set) --- */
+              <div>
+                {/* Header Banner */}
+                <div style={{
+                  background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(5, 150, 105, 0.04) 100%)',
+                  border: '1.5px solid rgba(16, 185, 129, 0.25)',
+                  borderRadius: '16px',
+                  padding: '16px 20px',
+                  marginBottom: '18px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '14px'
+                }}>
+                  <div style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '12px',
+                    background: 'var(--primary)',
+                    color: 'white',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    boxShadow: '0 4px 10px rgba(16, 185, 129, 0.3)'
+                  }}>
+                    <Info size={24} />
+                  </div>
+                  <div>
+                    <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
+                      அரசு தகவல்கள் & வழிகாட்டுதல்கள் (Info Hub)
+                    </h3>
+                    <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                      அரசு நலத்திட்டங்கள், வழிகாட்டுதல்கள், சான்றிதழ் விதிகள் மற்றும் முக்கிய தகவல்கள்
+                    </p>
+                  </div>
+                </div>
+
+                {/* Search Bar */}
+                <div style={{ position: 'relative', marginBottom: '14px' }}>
+                  <Search size={18} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                  <input
+                    type="text"
+                    value={infoSearchQuery}
+                    onChange={(e) => setInfoSearchQuery(e.target.value)}
+                    placeholder="Search info / தகவல்கள் தேடுக (தமிழ் / Eng)..."
+                    className="premium-input"
+                    style={{ paddingLeft: '42px', fontSize: '0.88rem', margin: 0, background: 'white' }}
+                  />
+                  {infoSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setInfoSearchQuery('')}
+                      style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Category Filter Pills */}
+                {(() => {
+                  const categories = ['all', ...Array.from(new Set(infoItems.map(i => i.category).filter(Boolean)))];
+                  return (
+                    <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '12px', marginBottom: '10px' }}>
+                      {categories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setInfoActiveCategory(cat)}
+                          style={{
+                            padding: '6px 14px',
+                            borderRadius: '999px',
+                            border: infoActiveCategory === cat ? '1.5px solid var(--primary)' : '1px solid #cbd5e1',
+                            background: infoActiveCategory === cat ? 'var(--primary)' : 'white',
+                            color: infoActiveCategory === cat ? 'white' : '#475569',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                            boxShadow: infoActiveCategory === cat ? '0 2px 6px rgba(16, 185, 129, 0.25)' : 'none',
+                            transition: 'all 0.15s ease'
+                          }}
+                        >
+                          {cat === 'all' ? 'அனைத்தும் (All)' : cat}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
+
+                {/* Cards Grid */}
+                {(() => {
+                  const filtered = infoItems.filter(item => {
+                    if (infoActiveCategory !== 'all' && item.category !== infoActiveCategory) return false;
+                    if (infoSearchQuery.trim()) {
+                      const q = infoSearchQuery.toLowerCase();
+                      const matchTitle = (item.title || '').toLowerCase().includes(q);
+                      const matchSub = (item.subtitle || '').toLowerCase().includes(q);
+                      const matchCat = (item.category || '').toLowerCase().includes(q);
+                      return matchTitle || matchSub || matchCat;
+                    }
+                    return true;
+                  });
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="premium-card text-center" style={{ padding: '36px 16px', background: 'white', borderRadius: '16px' }}>
+                        <Info size={36} style={{ color: '#cbd5e1', margin: '0 auto 10px auto' }} />
+                        <h4 style={{ margin: '0 0 6px 0', fontSize: '1rem', color: '#1e293b' }}>தகவல்கள் எதுவும் காணப்படவில்லை</h4>
+                        <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>தேடல் சொல்லை மாற்றி மீண்டும் முயற்சிக்கவும்.</p>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="desktop-grid-2" style={{ gap: '16px' }}>
+                      {filtered.map((item, idx) => (
+                        <div
+                          key={item.id || idx}
+                          onClick={() => setSelectedInfoDetails(item)}
+                          className="premium-card scroll-reveal"
+                          data-scroll-reveal
+                          style={{
+                            padding: '18px',
+                            background: 'white',
+                            borderRadius: '16px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            borderTop: '4px solid var(--primary)',
+                            cursor: 'pointer',
+                            transition: 'transform 0.2s ease, box-shadow 0.2s ease'
+                          }}
+                        >
+                          <div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                              <span style={{
+                                background: 'rgba(16, 185, 129, 0.1)',
+                                color: 'var(--primary)',
+                                fontSize: '0.7rem',
+                                fontWeight: 800,
+                                padding: '2px 8px',
+                                borderRadius: '999px',
+                                border: '1px solid rgba(16, 185, 129, 0.2)'
+                              }}>
+                                {item.category || 'Info'}
+                              </span>
+                              {item.date && (
+                                <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
+                                  {item.date}
+                                </span>
+                              )}
                             </div>
 
-                            {!checkIfPdf(app.payment_screenshot) && (
-                              <div style={{ textAlign: 'center', margin: '4px 0' }}>
+                            <h4 style={{ fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-light-main)', margin: '0 0 8px 0', lineHeight: '1.35' }}>
+                              {item.title}
+                            </h4>
+
+                            {item.subtitle && (
+                              <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '0 0 14px 0', lineHeight: '1.5', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                                {item.subtitle}
+                              </p>
+                            )}
+
+                            {item.img_url && (
+                              <div style={{ borderRadius: '10px', overflow: 'hidden', height: '140px', background: '#f8fafc', marginBottom: '14px', border: '1px solid #f1f5f9' }}>
                                 <img
-                                  src={getImageUrl(app.payment_screenshot)}
-                                  alt="Payment Proof"
-                                  style={{ maxHeight: '110px', maxWidth: '100%', objectFit: 'contain', borderRadius: '6px', border: '1px solid #cbd5e1', boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}
+                                  src={typeof getImageUrl === 'function' ? getImageUrl(item.img_url) : item.img_url}
+                                  alt={item.title}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                                 />
                               </div>
                             )}
                           </div>
-                        )}
-                      </div>
 
-                      {/* Action Buttons */}
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '16px', paddingTop: '12px', borderTop: '1px dashed #e2e8f0' }}>
-                        {isDraft ? (
-                          <button
-                            onClick={() => resumeApplicationDraft(app)}
-                            className="premium-btn premium-btn-primary"
-                            style={{ flex: 1, padding: '8px 12px', fontSize: '0.8rem', fontWeight: 'bold' }}
-                          >
-                            Resume Draft Application ➔
-                          </button>
-                        ) : (
-                          <>
-                            {app.output_pdf_url && (
-                              <a
-                                href={getImageUrl(app.output_pdf_url)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="premium-btn premium-btn-success"
-                                style={{ flex: 1, padding: '8px 12px', fontSize: '0.8rem', fontWeight: 'bold', textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                              >
-                                <Download size={14} /> Download Certificate PDF
-                              </a>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
+                            <span style={{ fontSize: '0.78rem', color: 'var(--primary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              விவரம் பார்க்க (View Details) <ChevronRight size={14} />
+                            </span>
+                            {item.link_url && (
+                              <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '3px' }}>
+                                <ExternalLink size={11} /> Link
+                              </span>
                             )}
-
-                            {!isPaid && (
-                              <label className="premium-btn premium-btn-secondary" style={{ padding: '8px 12px', fontSize: '0.75rem', display: 'flex', gap: '6px', cursor: 'pointer', alignItems: 'center', justifyContent: 'center', flex: 1 }}>
-                                <UploadCloud size={14} />
-                                {uploadingScreenshotId === app.id ? 'Uploading...' : app.payment_screenshot ? '🔄 Replace Payment Proof' : 'Upload Payment Proof'}
-                                <input
-                                  type="file"
-                                  accept="image/*,application/pdf"
-                                  style={{ display: 'none' }}
-                                  disabled={uploadingScreenshotId !== null}
-                                  onChange={(e) => handleScreenshotUpload(app.id, e.target.files[0])}
-                                />
-                              </label>
-                            )}
-                          </>
-                        )}
-                      </div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   );
-                })}
+                })()}
+
+                {/* Collapsible Application Status Lookup (Preserved for Citizen Convenience) */}
+                <div style={{ marginTop: '24px' }}>
+                  <div
+                    onClick={() => setShowStatusLookupInInfo(!showStatusLookupInInfo)}
+                    style={{
+                      background: '#ffffff',
+                      border: '1.5px solid #e2e8f0',
+                      borderRadius: '14px',
+                      padding: '14px 18px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 4px rgba(0,0,0,0.03)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <CheckCircle size={20} style={{ color: 'var(--primary)' }} />
+                      <span style={{ fontSize: '0.88rem', fontWeight: 800, color: '#1e293b' }}>
+                        விண்ணப்ப நிலையை அறிய வேண்டுமா? (Check Application Status)
+                      </span>
+                    </div>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--primary)', fontWeight: 700 }}>
+                      {showStatusLookupInInfo ? 'Hide ▲' : 'Open ▼'}
+                    </span>
+                  </div>
+
+                  {showStatusLookupInInfo && (
+                    <div className="premium-card" style={{ marginTop: '12px', padding: '20px', background: 'white', borderRadius: '14px', borderTop: '4px solid var(--primary)' }}>
+                      <form onSubmit={handleStatusLookup} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div style={{ display: 'flex', gap: '10px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
+                          <button
+                            type="button"
+                            onClick={() => { setLookupType('phone'); setLookupAadhar(''); }}
+                            style={{
+                              flex: 1, padding: '7px', borderRadius: '8px', border: 'none', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer',
+                              background: lookupType === 'phone' ? 'white' : 'transparent',
+                              color: lookupType === 'phone' ? 'var(--primary)' : '#64748b'
+                            }}
+                          >
+                            Phone
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setLookupType('aadhar'); setLookupPhone(''); }}
+                            style={{
+                              flex: 1, padding: '7px', borderRadius: '8px', border: 'none', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer',
+                              background: lookupType === 'aadhar' ? 'white' : 'transparent',
+                              color: lookupType === 'aadhar' ? 'var(--primary)' : '#64748b'
+                            }}
+                          >
+                            Aadhaar
+                          </button>
+                        </div>
+                        {lookupType === 'phone' ? (
+                          <input
+                            type="tel"
+                            value={lookupPhone}
+                            onChange={(e) => setLookupPhone(e.target.value)}
+                            placeholder="Enter 10-digit mobile number"
+                            className="premium-input"
+                            style={{ fontSize: '0.85rem' }}
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            value={lookupAadhar}
+                            onChange={(e) => setLookupAadhar(e.target.value)}
+                            placeholder="Enter 12-digit Aadhaar number"
+                            className="premium-input"
+                            style={{ fontSize: '0.85rem' }}
+                          />
+                        )}
+                        <button type="submit" disabled={isSearchingStatus} className="premium-btn premium-btn-primary" style={{ padding: '10px', fontSize: '0.85rem' }}>
+                          {isSearchingStatus ? 'Checking...' : 'Check Status'}
+                        </button>
+                      </form>
+
+                      {statusLookupResults && statusLookupResults.length > 0 && (
+                        <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0f172a' }}>Found {statusLookupResults.length} Applications:</span>
+                          {statusLookupResults.map(app => (
+                            <div key={app.id} style={{ padding: '10px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
+                              <div style={{ fontWeight: 800 }}>{app.form_title || 'Application'}</div>
+                              <div style={{ color: '#64748b', fontSize: '0.74rem' }}>Status: <strong>{app.status}</strong> | Date: {app.date}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
               </div>
             )}
 
@@ -4468,6 +4960,129 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       )}
 
 
+
+      {/* JOB DETAILS 5S INTERSTITIAL AD POPUP MODAL (Mobile View Size, Pure Image, 5s Auto-Close) */}
+      {showJobAdModal && currentJobAd && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0, left: 0, right: 0, bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.8)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 999999,
+            padding: '16px',
+            animation: 'fadeIn 0.2s ease-out'
+          }}
+          onClick={() => setShowJobAdModal(false)}
+        >
+          {/* Mobile View Size Image Container - ONLY IMAGE, NO AD TEXT, NO LINK BUTTONS */}
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              if (currentJobAd?.targetUrl) {
+                const url = currentJobAd.targetUrl;
+                setShowJobAdModal(false);
+                if (url.startsWith('http://') || url.startsWith('https://')) {
+                  window.open(url, '_blank');
+                } else if (url.startsWith('/user')) {
+                  setSelectedJobDetails(null);
+                  const query = url.split('?')[1];
+                  if (query) setSearchParams(new URLSearchParams(query));
+                } else {
+                  window.open(url.startsWith('wa.me') ? ('https://' + url) : url, '_blank');
+                }
+              }
+            }}
+            style={{
+              position: 'relative',
+              width: 'min(90vw, calc(82vh * 9 / 16), 390px)',
+              aspectRatio: '9 / 16',
+              maxHeight: '82vh',
+              borderRadius: '24px',
+              overflow: 'hidden',
+              boxShadow: '0 25px 60px -10px rgba(0, 0, 0, 0.75)',
+              cursor: 'pointer',
+              background: '#0f172a',
+              display: 'flex',
+              flexDirection: 'column',
+              animation: 'slideUpFade 0.28s cubic-bezier(0.16, 1, 0.3, 1)',
+              border: '2px solid rgba(255, 255, 255, 0.2)'
+            }}
+            title="Click image to open link"
+          >
+            {/* Top 5-Second Loading Progress Bar */}
+            <div style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              height: '5px',
+              background: 'rgba(255, 255, 255, 0.25)',
+              zIndex: 10,
+              overflow: 'hidden'
+            }}>
+              <div style={{
+                height: '100%',
+                width: jobAdLoadingProgress + '%',
+                background: 'linear-gradient(90deg, #10b981, #059669)',
+                transition: 'width 0.05s linear'
+              }} />
+            </div>
+
+            {/* Floating Top-Right Countdown Timer & Close Button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowJobAdModal(false);
+              }}
+              style={{
+                position: 'absolute',
+                top: '12px',
+                right: '12px',
+                zIndex: 20,
+                background: 'rgba(15, 23, 42, 0.75)',
+                color: '#ffffff',
+                border: '1px solid rgba(255, 255, 255, 0.25)',
+                borderRadius: '999px',
+                padding: '4px 10px',
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '5px',
+                cursor: 'pointer',
+                backdropFilter: 'blur(8px)',
+                WebkitBackdropFilter: 'blur(8px)',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+                transition: 'all 0.15s ease'
+              }}
+              title="Close image"
+            >
+              <Clock size={12} style={{ color: '#34d399' }} />
+              <span>{jobAdTimerCount}s</span>
+              <span style={{ opacity: 0.5 }}>|</span>
+              <X size={14} />
+            </button>
+
+            {/* Pure Ad Image (Mobile View Sized) */}
+            <img
+              src={typeof getImageUrl === 'function' ? getImageUrl(currentJobAd.imageUrl) : currentJobAd.imageUrl}
+              alt={currentJobAd.title || 'Advertisement'}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                display: 'block'
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Detailed Announcement Popup Modal */}
       {showAnnouncementModal && announcements.length > 0 && (() => {
@@ -4793,7 +5408,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
 }
 
 // --- HELPER: WORD-LIKE DOCUMENT CONTENT PARSER ---
-const parseDetailsDoc = (text) => {
+const parseDetailsDoc = (text, innerAds = [], setSelectedJobDetails = null, setSearchParams = null) => {
   if (!text) return null;
   const lines = text.split('\n');
   const elements = [];
@@ -4801,6 +5416,102 @@ const parseDetailsDoc = (text) => {
   let tableHeaders = [];
   let tableRows = [];
   let tableKey = 0;
+  let adCursor = 0;
+  let headingCount = 0;
+  let hasInjectedInnerAd = false;
+
+  const activeAds = Array.isArray(innerAds) ? innerAds.filter(a => a.enabled !== false) : [];
+
+  // Helper to render the 16:9 Inner Content Advertisement Card
+  const renderInnerAdCard = (keyId) => {
+    if (activeAds.length === 0) return null;
+    const ad = activeAds[adCursor % activeAds.length];
+    adCursor++;
+
+    return (
+      <div
+        key={keyId}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (ad.targetUrl) {
+            const url = ad.targetUrl;
+            if (url.startsWith('http://') || url.startsWith('https://')) {
+              window.open(url, '_blank');
+            } else if (url.startsWith('/user')) {
+              if (typeof setSelectedJobDetails === 'function') setSelectedJobDetails(null);
+              const q = url.split('?')[1];
+              if (q && typeof setSearchParams === 'function') {
+                setSearchParams(new URLSearchParams(q));
+              }
+            } else {
+              window.open(url.startsWith('wa.me') ? ('https://' + url) : url, '_blank');
+            }
+          }
+        }}
+        style={{
+          position: 'relative',
+          width: '100%',
+          aspectRatio: '16 / 9',
+          borderRadius: '14px',
+          overflow: 'hidden',
+          margin: '20px 0',
+          boxShadow: '0 4px 18px rgba(0,0,0,0.08)',
+          cursor: 'pointer',
+          border: '1.5px solid rgba(16, 185, 129, 0.35)',
+          background: '#0f172a',
+          transition: 'transform 0.18s ease'
+        }}
+        title="Tap to open link"
+      >
+        <img
+          src={ad.imageUrl}
+          alt={ad.title || 'Advertisement'}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+        {/* Top-left Ad Pill */}
+        <div style={{
+          position: 'absolute',
+          top: '10px',
+          left: '10px',
+          background: 'rgba(15, 23, 42, 0.8)',
+          color: '#34d399',
+          fontSize: '0.68rem',
+          fontWeight: 800,
+          padding: '3px 10px',
+          borderRadius: '999px',
+          backdropFilter: 'blur(6px)',
+          border: '1px solid rgba(255, 255, 255, 0.2)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '4px'
+        }}>
+          <Megaphone size={12} />
+          <span>விளம்பரம் / Ad (16:9)</span>
+        </div>
+
+        {/* Bottom Call-To-Action Pill */}
+        <div style={{
+          position: 'absolute',
+          bottom: '10px',
+          right: '10px',
+          background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+          color: 'white',
+          fontSize: '0.74rem',
+          fontWeight: 800,
+          padding: '6px 14px',
+          borderRadius: '8px',
+          backdropFilter: 'blur(6px)',
+          boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '5px'
+        }}>
+          <span>{ad.buttonText || 'Open Link / விண்ணப்பிக்க'}</span>
+          <ExternalLink size={13} />
+        </div>
+      </div>
+    );
+  };
 
   const renderTable = () => {
     if (tableHeaders.length === 0 && tableRows.length === 0) return null;
@@ -4845,10 +5556,18 @@ const parseDetailsDoc = (text) => {
     const rawLine = lines[idx];
     const line = rawLine.trim();
 
+    // 1. Explicit Ad Break Tag: ---img---, ---ad---, [ad], [AD], [img], ad:
+    const isExplicitAdTag = line === '---img---' || line === '---ad---' || line === '[ad]' || line === '[AD]' || line === '[img]' || line.startsWith('ad:');
+    if (isExplicitAdTag) {
+      if (inTable) elements.push(renderTable());
+      elements.push(renderInnerAdCard(`explicit-inner-ad-${idx}`));
+      hasInjectedInnerAd = true;
+      continue;
+    }
+
     // Check if we are inside a table and this line is a table row (contains $ or ,)
     if (inTable) {
       if (line === '' || line.startsWith('H1:') || line.startsWith('H2:') || line.startsWith('H3:') || line.startsWith('---') || line.startsWith('line')) {
-        // Close previous table
         elements.push(renderTable());
       } else {
         const parts = rawLine.includes('$') ? rawLine.split('$') : rawLine.split(',');
@@ -4858,6 +5577,15 @@ const parseDetailsDoc = (text) => {
           tableRows.push(parts);
         }
         continue;
+      }
+    }
+
+    // Smart Break: After H1 + first H3 (headingCount === 2), inject the 16:9 ad between content sections!
+    if (line.startsWith('H1:') || line.startsWith('H2:') || line.startsWith('H3:')) {
+      headingCount++;
+      if (headingCount === 2 && !hasInjectedInnerAd && activeAds.length > 0) {
+        elements.push(renderInnerAdCard(`smart-inner-ad-${idx}`));
+        hasInjectedInnerAd = true;
       }
     }
 
@@ -4888,7 +5616,6 @@ const parseDetailsDoc = (text) => {
       tableHeaders = [];
       tableRows = [];
     } else if (line !== '') {
-      // Normal paragraph text
       elements.push(
         <p key={idx} style={{ color: '#475569', fontSize: '0.85rem', lineHeight: '1.5', margin: '6px 0' }}>
           {rawLine}
@@ -4897,9 +5624,13 @@ const parseDetailsDoc = (text) => {
     }
   }
 
-  // If table is still open at the end of text
   if (inTable) {
     elements.push(renderTable());
+  }
+
+  // If document had no multiple headings and no explicit ad tag, display trailing inner ad
+  if (!hasInjectedInnerAd && activeAds.length > 0) {
+    elements.push(renderInnerAdCard('trailing-inner-ad'));
   }
 
   return elements;

@@ -4,7 +4,7 @@
     "title": "SUBI Mobile Service - Repair | Service | Support",
     "imageUrl": "/banners/subi_mobile_service_ad.jpg",
     "targetUrl": "https://wa.me/919787973615?text=Hello%20Subi%20Mobile%20Service,%20I%20need%20service%20for%20my%20mobile",
-    "enabled": true,
+    "enabled": false,
     "watchSeconds": 5,
     "waitSeconds": 3,
     "aspectRatio": "9:16",

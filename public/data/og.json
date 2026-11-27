@@ -165,6 +165,22 @@
       "description": "",
       "created_at": "2026-11-27T01:31:24.821Z",
       "updated_at": "2026-11-27T01:31:24.821Z"
+    },
+    "job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online": {
+      "id": "iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "route_type": "job",
+      "slug": "iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "target_path": "/job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "route_key": "job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "local_asset_path": "public/uploads/og_iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online.jpg",
+      "public_page_url": "https://subi-eseva-service.vercel.app/job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "public_url": "https://subi-eseva-service.vercel.app/job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "asset_path": "public/uploads/og_iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online.jpg",
+      "image": "/uploads/og_iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online.jpg",
+      "title": "",
+      "description": "",
+      "created_at": "2026-11-27T03:38:41.412Z",
+      "updated_at": "2026-11-27T03:38:41.412Z"
     }
   },
   "custom": {
@@ -317,6 +333,21 @@
       "image": "/uploads/og_tnrd-recruitment-2026.jpg",
       "created_at": "2026-11-27T01:31:24.821Z",
       "updated_at": "2026-11-27T01:31:24.821Z"
+    },
+    "iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online": {
+      "id": "iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "route_type": "job",
+      "slug": "iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "target_path": "/job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "target_url": "https://subi-eseva-service.vercel.app/job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "public_url": "https://subi-eseva-service.vercel.app/job/iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online",
+      "asset_path": "public/uploads/og_iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online.jpg",
+      "local_asset_path": "public/uploads/og_iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online.jpg",
+      "title": "",
+      "description": "",
+      "image": "/uploads/og_iit-kharagpur-recruitment-2026-12-project-research-assistant-posts-apply-online.jpg",
+      "created_at": "2026-11-27T03:38:41.412Z",
+      "updated_at": "2026-11-27T03:38:41.412Z"
     }
   }
 }

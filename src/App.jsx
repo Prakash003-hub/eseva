@@ -6,6 +6,7 @@ import Footer from './components/Footer';
 import WhatsAppChatbot from './components/WhatsAppChatbot';
 import UserPortal from './pages/UserPortal';
 import AdminPortal from './pages/AdminPortal';
+import PrintPortal from './pages/PrintPortal';
 import OgGenerator from './pages/OgGenerator';
 import ChatbotPage from './pages/ChatbotPage';
 import InstallPwaBanner from './components/InstallPwaBanner';
@@ -258,13 +259,13 @@ function PortalLayout() {
   };
 
   // Determine if active route is admin or user or standalone chatbot
-  const isAdmin = location.pathname.toLowerCase().startsWith('/tnkpadmin');
+  const isAdmin = location.pathname.toLowerCase().startsWith('/tnkpadmin') || location.pathname.toLowerCase().startsWith('/admin');
   const isStandaloneChat = location.pathname.toLowerCase().startsWith('/user/chatbot') || location.pathname.toLowerCase().startsWith('/chatbot') || location.pathname.toLowerCase().startsWith('/chat');
 
   // Read active tab, default based on portal type with automatic bounds verification
   const rawTab = searchParams.get('tab');
   const activeTab = isAdmin
-    ? (['posts', 'forms', 'users', 'jobs', 'products', 'announcements', 'settings', 'og', 'chatbot'].includes(rawTab) ? rawTab : 'posts')
+    ? (['posts', 'forms', 'users', 'jobs', 'products', 'announcements', 'settings', 'og', 'chatbot', 'print-orders', 'print', 'orders', 'printing', 'ad-set', 'job-ads', 'info-hub', 'footer-showcase'].includes(rawTab) ? rawTab : 'posts')
     : (rawTab && ['home', 'apply', 'jobs', 'info', 'status'].includes(rawTab)
         ? rawTab
         : (location.pathname.toLowerCase().startsWith('/job') ? 'jobs' : (location.pathname.toLowerCase().startsWith('/info') ? 'info' : (location.pathname.toLowerCase().startsWith('/form') ? 'apply' : 'home'))));
@@ -497,7 +498,16 @@ function PortalLayout() {
               <Route path="/post/:postId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
               <Route path="/product/:productId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
               <Route path="/accessories/:productId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/admin" element={<TrollPage />} />
+              <Route path="/print" element={<PrintPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
+              <Route path="/print/orders" element={<PrintPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} initialView="tracker" />} />
+              <Route path="/admin" element={<Navigate to="/tnkpadmin" replace />} />
+              <Route path="/admin/print-orders" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
+              <Route path="/admin/print" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
+              <Route path="/admin/orders" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
+              <Route path="/admin/printing" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
+              <Route path="/print-orders" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
+              <Route path="/print/admin" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
+              <Route path="/tnkpadmin/print-orders" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
               <Route path="*" element={<Navigate to="/user" replace />} />
             </Routes>
           </main>

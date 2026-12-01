@@ -141,6 +141,12 @@ function doGet(e) {
       case "getChatbotLeads":
         responseData = getChatbotLeadsAction();
         break;
+      case "getPrintOrders":
+        responseData = getPrintOrdersAction(e.parameter);
+        break;
+      case "getPrintOrderById":
+        responseData = getPrintOrderByIdAction(e.parameter.id);
+        break;
       default:
         return jsonResponse({ success: false, error: "Invalid GET Action: " + action }, 400);
     }
@@ -306,6 +312,14 @@ function doPost(e) {
         break;
       case "saveChatbotLead":
         responseData = saveChatbotLeadAction(requestBody.payload);
+        break;
+        
+      // Online Print Management Operations
+      case "createPrintOrder":
+        responseData = createPrintOrderAction(requestBody.payload);
+        break;
+      case "updatePrintOrderStatus":
+        responseData = updatePrintOrderStatusAction(requestBody.payload);
         break;
         
       default:
@@ -1799,6 +1813,11 @@ function initSpreadsheet() {
   ensureSheetExists("ChatbotLeads", [
     "id", "name", "phone", "source", "created_at"
   ]);
+
+  // 13. ONLINE PRINT ORDERS SHEET
+  ensureSheetExists("Print_Orders", [
+    "order_id", "customer_name", "mobile_number", "email", "file_name", "drive_file_id", "total_pages", "copies", "print_type", "colour_type", "paper_size", "orientation", "page_range", "print_amount", "service_charge", "total_amount", "payment_method", "payment_status", "razorpay_order_id", "razorpay_payment_id", "print_status", "created_at", "updated_at"
+  ]);
   
   // Add initial mockup posts if Posts sheet is empty
   var postsSheet = getSheet("Posts");
@@ -2255,4 +2274,163 @@ function saveChatbotLeadAction(leadData) {
     success: true,
     message: "Lead recorded successfully."
   };
+}
+
+// --- 13. ONLINE PRINT MANAGEMENT OPERATIONS ---
+
+function createPrintOrderAction(payload) {
+  if (!payload) throw new Error("Missing print order payload.");
+  var sheet = ensureSheetExists("Print_Orders", [
+    "order_id", "customer_name", "mobile_number", "email", "file_name", "drive_file_id", "total_pages", "copies", "print_type", "colour_type", "paper_size", "orientation", "page_range", "print_amount", "service_charge", "total_amount", "payment_method", "payment_status", "razorpay_order_id", "razorpay_payment_id", "print_status", "created_at", "updated_at"
+  ]);
+
+  var orderId = payload.orderId || ("ORD-" + Date.now());
+  var driveFileId = "";
+
+  // Upload final PDF to Google Drive if base64 data URL provided
+  if (payload.pdfDataUrl) {
+    try {
+      var folder = getOrCreateFolderPath(["Online_Print_Orders"]);
+      var now = new Date();
+      var yearFolder = getOrCreateSubFolder(folder, now.getFullYear().toString());
+      var monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      var monthFolder = getOrCreateSubFolder(yearFolder, monthNames[now.getMonth()]);
+      var orderFolder = getOrCreateSubFolder(monthFolder, orderId);
+
+      var base64Data = payload.pdfDataUrl.indexOf(",") > -1 ? payload.pdfDataUrl.split(",")[1] : payload.pdfDataUrl;
+      var decodedBytes = Utilities.base64Decode(base64Data);
+      var blob = Utilities.newBlob(decodedBytes, "application/pdf", payload.fileName || (orderId + ".pdf"));
+      var file = orderFolder.createFile(blob);
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      driveFileId = file.getId();
+    } catch (e) {
+      logError("createPrintOrder Drive upload", e);
+    }
+  }
+
+  var row = [
+    orderId,
+    (payload.customerName || "").toString().trim(),
+    "'" + formatNumberString((payload.mobileNumber || "").toString().trim()),
+    (payload.email || "").toString().trim(),
+    payload.fileName || "",
+    driveFileId || payload.driveFileId || "",
+    payload.totalPages || 1,
+    payload.copies || 1,
+    payload.printType || "single",
+    payload.colourType || "bw",
+    payload.paperSize || "A4",
+    payload.orientation || "portrait",
+    payload.pageRange || "All",
+    payload.printAmount || 0,
+    payload.serviceCharge || 0,
+    payload.totalAmount || 0,
+    payload.paymentMethod || "cash",
+    payload.paymentStatus || (payload.paymentMethod === "cash" ? "Unpaid" : "Paid"),
+    payload.razorpayOrderId || "",
+    payload.razorpayPaymentId || "",
+    payload.printStatus || "Pending",
+    payload.createdAt || new Date().toISOString(),
+    new Date().toISOString()
+  ];
+
+  sheet.appendRow(row);
+  SpreadsheetApp.flush();
+
+  return {
+    orderId: orderId,
+    driveFileId: driveFileId,
+    success: true,
+    message: "Print order created successfully."
+  };
+}
+
+function getPrintOrdersAction(params) {
+  var sheet = ensureSheetExists("Print_Orders", [
+    "order_id", "customer_name", "mobile_number", "email", "file_name", "drive_file_id", "total_pages", "copies", "print_type", "colour_type", "paper_size", "orientation", "page_range", "print_amount", "service_charge", "total_amount", "payment_method", "payment_status", "razorpay_order_id", "razorpay_payment_id", "print_status", "created_at", "updated_at"
+  ]);
+
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+
+  var headers = data[0];
+  var orders = [];
+
+  for (var i = 1; i < data.length; i++) {
+    var row = data[i];
+    var obj = {};
+    for (var j = 0; j < headers.length; j++) {
+      obj[headers[j]] = row[j];
+    }
+
+    orders.push({
+      orderId: obj.order_id,
+      customerName: obj.customer_name,
+      mobileNumber: formatNumberString(obj.mobile_number),
+      email: obj.email,
+      fileName: obj.file_name,
+      driveFileId: obj.drive_file_id,
+      totalPages: obj.total_pages,
+      copies: obj.copies,
+      printType: obj.print_type,
+      colourType: obj.colour_type,
+      paperSize: obj.paper_size,
+      orientation: obj.orientation,
+      pageRange: obj.page_range,
+      printAmount: obj.print_amount,
+      serviceCharge: obj.service_charge,
+      totalAmount: obj.total_amount,
+      paymentMethod: obj.payment_method,
+      paymentStatus: obj.payment_status,
+      razorpayOrderId: obj.razorpay_order_id,
+      razorpayPaymentId: obj.razorpay_payment_id,
+      printStatus: obj.print_status,
+      createdAt: formatDateString(obj.created_at) || obj.created_at
+    });
+  }
+
+  return orders.reverse(); // Newest first
+}
+
+function getPrintOrderByIdAction(orderId) {
+  if (!orderId) return null;
+  var orders = getPrintOrdersAction();
+  for (var i = 0; i < orders.length; i++) {
+    if (orders[i].orderId === orderId) {
+      return orders[i];
+    }
+  }
+  return null;
+}
+
+function updatePrintOrderStatusAction(payload) {
+  if (!payload || !payload.orderId) throw new Error("Missing orderId payload.");
+  var sheet = ensureSheetExists("Print_Orders", [
+    "order_id", "customer_name", "mobile_number", "email", "file_name", "drive_file_id", "total_pages", "copies", "print_type", "colour_type", "paper_size", "orientation", "page_range", "print_amount", "service_charge", "total_amount", "payment_method", "payment_status", "razorpay_order_id", "razorpay_payment_id", "print_status", "created_at", "updated_at"
+  ]);
+
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  var orderIdCol = headers.indexOf("order_id");
+  var printStatusCol = headers.indexOf("print_status");
+  var paymentStatusCol = headers.indexOf("payment_status");
+  var updatedAtCol = headers.indexOf("updated_at");
+
+  for (var i = 1; i < data.length; i++) {
+    if (data[i][orderIdCol] === payload.orderId) {
+      if (payload.printStatus && printStatusCol > -1) {
+        sheet.getRange(i + 1, printStatusCol + 1).setValue(payload.printStatus);
+      }
+      if (payload.paymentStatus && paymentStatusCol > -1) {
+        sheet.getRange(i + 1, paymentStatusCol + 1).setValue(payload.paymentStatus);
+      }
+      if (updatedAtCol > -1) {
+        sheet.getRange(i + 1, updatedAtCol + 1).setValue(new Date().toISOString());
+      }
+      SpreadsheetApp.flush();
+      return { success: true, message: "Order status updated successfully." };
+    }
+  }
+
+  return { success: false, error: "Order ID not found: " + payload.orderId };
 }

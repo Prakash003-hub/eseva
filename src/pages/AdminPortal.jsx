@@ -103,9 +103,11 @@ import {
   Clock,
   Info,
   Code,
-  Bell
+  Bell,
+  Printer
 } from 'lucide-react';
 import ChatbotFlowManager from '../components/admin/ChatbotFlowManager';
+import AdminPrintManager from '../components/admin/AdminPrintManager';
 import { slugifyTitle } from '../utils/jobSlugs';
 
 const safeJsonParse = (str, fallback = []) => {
@@ -411,7 +413,7 @@ const handleExportToCsv = (submissionsList, customTitle = "submissions_export") 
   document.body.removeChild(link);
 };
 
-export default function AdminPortal() {
+export default function AdminPortal({ systemSettings }) {
   // Tab states bound to URL search params
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'posts';
@@ -5185,6 +5187,24 @@ export default function AdminPortal() {
             <Megaphone size={16} /> 📢 Ad-Set / Ads ({jobAds.length + jobInnerAds.length + showcaseItems.length})
           </button>
           <button
+            onClick={() => setActiveTab('print-orders')}
+            style={{
+              padding: '8px 14px',
+              borderRadius: '8px',
+              border: (activeTab === 'print-orders' || activeTab === 'print' || activeTab === 'orders' || activeTab === 'printing') ? '2px solid var(--primary)' : '1px solid var(--border-light)',
+              background: (activeTab === 'print-orders' || activeTab === 'print' || activeTab === 'orders' || activeTab === 'printing') ? 'rgba(16,185,129,0.12)' : 'white',
+              cursor: 'pointer',
+              fontWeight: (activeTab === 'print-orders' || activeTab === 'print' || activeTab === 'orders' || activeTab === 'printing') ? 800 : 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              color: (activeTab === 'print-orders' || activeTab === 'print' || activeTab === 'orders' || activeTab === 'printing') ? 'var(--primary)' : 'var(--text-light-main)',
+              boxShadow: (activeTab === 'print-orders' || activeTab === 'print' || activeTab === 'orders' || activeTab === 'printing') ? '0 2px 8px rgba(16,185,129,0.18)' : 'none'
+            }}
+          >
+            <Printer size={16} /> 🖨️ Print Orders
+          </button>
+          <button
             onClick={() => setActiveTab('jobs')}
             style={{
               padding: '8px 12px',
@@ -5299,6 +5319,11 @@ export default function AdminPortal() {
             Settings
           </button>
         </div>
+
+        {/* --- TAB: ONLINE PRINT MANAGEMENT --- */}
+        {(activeTab === 'print-orders' || activeTab === 'print' || activeTab === 'orders' || activeTab === 'printing') && (
+          <AdminPrintManager systemSettings={systemSettings || settings || {}} />
+        )}
 
         {/* --- TAB: JOBS MANAGER --- */}
         {activeTab === 'jobs' && (

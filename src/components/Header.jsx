@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { User, LogOut, MessageSquare, X, ChevronDown, Send, ArrowLeft, Star, Bell, ArrowDownToLine } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { User, LogOut, MessageSquare, X, ChevronDown, Send, ArrowLeft, Star, Bell, ArrowDownToLine, MoreVertical, Printer } from 'lucide-react';
 import { submitFeedback, getFeedback } from '../services/db';
 
 export default function Header({
@@ -11,7 +12,36 @@ export default function Header({
   unreadNotificationCount = 0,
   onOpenNotifications
 }) {
+  const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef(null);
+
+  useEffect(() => {
+    if (!isMoreMenuOpen) return;
+
+    const handleOutsideClick = (e) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
+        setIsMoreMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setIsMoreMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMoreMenuOpen]);
 
   useEffect(() => {
     if (!isProfileOpen) return;
@@ -193,55 +223,18 @@ export default function Header({
         </div>
       </div>
 
-      {!isAdmin && (
-        <div className="header-auth-section" style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
-          {/* PWA App Install Logo Button */}
-          {onInstallApp && (
-            <button
-              id="header-install-pwa-btn"
-              onClick={onInstallApp}
-              title="Install Subi e-Sevai App"
-              aria-label="Install App"
-              style={{
-                position: 'relative',
-                background: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)',
-                border: '1.5px solid #86efac',
-                borderRadius: '50%',
-                width: '38px',
-                height: '38px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                color: '#047857',
-                boxShadow: '0 2px 6px rgba(16, 185, 129, 0.15)',
-                transition: 'all 0.2s ease',
-                flexShrink: 0
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'scale(1.08)';
-                e.currentTarget.style.background = '#10b981';
-                e.currentTarget.style.borderColor = '#059669';
-                e.currentTarget.style.color = '#ffffff';
-                e.currentTarget.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.35)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'scale(1)';
-                e.currentTarget.style.background = 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)';
-                e.currentTarget.style.borderColor = '#86efac';
-                e.currentTarget.style.color = '#047857';
-                e.currentTarget.style.boxShadow = '0 2px 6px rgba(16, 185, 129, 0.15)';
-              }}
-            >
-              <ArrowDownToLine size={19} strokeWidth={2.4} />
-            </button>
-          )}
-
-          {/* Notification Center Bell Button */}
-          {onOpenNotifications && (
-            <button
-              id="header-notification-bell-btn"
-              onClick={onOpenNotifications}
+      <div className="header-auth-section" style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
+        {!isAdmin && (
+          <>
+            {/* Notification Center Bell Button */}
+            {onOpenNotifications && (
+              <button
+                id="header-notification-bell-btn"
+                onClick={(e) => {
+                  setIsMoreMenuOpen(false);
+                  setIsProfileOpen(false);
+                  onOpenNotifications(e);
+                }}
               title="Notifications"
               aria-label="View notifications"
               style={{
@@ -305,7 +298,10 @@ export default function Header({
               {/* Circular profile avatar button */}
               <button
                 id="profile-avatar-button"
-                onClick={() => setIsProfileOpen(!isProfileOpen)}
+                onClick={() => {
+                  setIsMoreMenuOpen(false);
+                  setIsProfileOpen(!isProfileOpen);
+                }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -462,8 +458,194 @@ export default function Header({
               <User size={14} />
             </button>
           )}
-        </div>
+        </>
       )}
+
+        {/* 3-Dots More Options Menu (Print, Download) */}
+        <div ref={moreMenuRef} style={{ position: 'relative' }}>
+          <button
+            id="header-more-menu-btn"
+            onClick={() => {
+              setIsProfileOpen(false);
+              setIsMoreMenuOpen((prev) => !prev);
+            }}
+            title="More options / கூடுதல் விருப்பங்கள்"
+            aria-label="More options"
+            aria-expanded={isMoreMenuOpen}
+            style={{
+              position: 'relative',
+              background: isMoreMenuOpen ? '#ecfdf5' : '#f8fafc',
+              border: isMoreMenuOpen ? '1.5px solid #10b981' : '1.5px solid #e2e8f0',
+              borderRadius: '50%',
+              width: '38px',
+              height: '38px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              cursor: 'pointer',
+              color: isMoreMenuOpen ? '#047857' : '#334155',
+              boxShadow: isMoreMenuOpen ? '0 2px 8px rgba(16, 185, 129, 0.25)' : 'none',
+              transition: 'all 0.2s ease',
+              flexShrink: 0
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = '#ecfdf5';
+              e.currentTarget.style.borderColor = '#10b981';
+              e.currentTarget.style.color = '#047857';
+              e.currentTarget.style.transform = 'scale(1.05)';
+            }}
+            onMouseLeave={(e) => {
+              if (!isMoreMenuOpen) {
+                e.currentTarget.style.background = '#f8fafc';
+                e.currentTarget.style.borderColor = '#e2e8f0';
+                e.currentTarget.style.color = '#334155';
+              }
+              e.currentTarget.style.transform = 'scale(1)';
+            }}
+          >
+            <MoreVertical size={19} strokeWidth={2.4} />
+          </button>
+
+          {isMoreMenuOpen && (
+            <div
+              id="header-more-menu-dropdown"
+              style={{
+                position: 'absolute',
+                top: 'calc(100% + 8px)',
+                right: 0,
+                minWidth: '220px',
+                background: '#ffffff',
+                border: '1.5px solid #e2e8f0',
+                borderRadius: '16px',
+                boxShadow: '0 12px 30px -4px rgba(0, 0, 0, 0.15), 0 6px 12px -2px rgba(0, 0, 0, 0.08)',
+                padding: '8px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+                zIndex: 99999,
+                animation: 'fadeInMenu 0.15s ease-out'
+              }}
+            >
+              <div style={{
+                padding: '6px 10px 4px 10px',
+                fontSize: '0.72rem',
+                fontWeight: '800',
+                color: '#64748b',
+                textTransform: 'uppercase',
+                letterSpacing: '0.05em',
+                borderBottom: '1px solid #f1f5f9',
+                marginBottom: '4px'
+              }}>
+                Quick Options / விருப்பங்கள்
+              </div>
+
+              {/* Online Print Service Option */}
+              <button
+                id="header-menu-print-btn"
+                onClick={() => {
+                  setIsMoreMenuOpen(false);
+                  navigate('/print');
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  background: 'transparent',
+                  border: 'none',
+                  borderRadius: '10px',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  width: '100%',
+                  color: '#1e293b',
+                  fontSize: '0.85rem',
+                  fontWeight: '600',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = '#f0fdf4';
+                  e.currentTarget.style.color = '#047857';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.color = '#1e293b';
+                }}
+              >
+                <div style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '8px',
+                  background: '#ecfdf5',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#059669',
+                  flexShrink: 0
+                }}>
+                  <Printer size={18} strokeWidth={2.2} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <span style={{ fontWeight: '700', fontSize: '0.85rem', color: '#1e293b' }}>Online Print Service</span>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>ஆன்லைன் அச்சு சேவை (Documents & Photos)</span>
+                </div>
+              </button>
+
+              {/* Download App Option */}
+              <button
+                id="header-install-pwa-btn"
+                onClick={() => {
+                  setIsMoreMenuOpen(false);
+                  if (onInstallApp) {
+                    onInstallApp();
+                  }
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  padding: '9px 12px',
+                  background: 'transparent',
+                  border: 'none',
+                  borderRadius: '10px',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  width: '100%',
+                  color: '#1e293b',
+                  fontSize: '0.85rem',
+                  fontWeight: '600',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = '#f0fdf4';
+                  e.currentTarget.style.color = '#047857';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'transparent';
+                  e.currentTarget.style.color = '#1e293b';
+                }}
+              >
+                <div style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '8px',
+                  background: '#ecfdf5',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#047857',
+                  flexShrink: 0
+                }}>
+                  <ArrowDownToLine size={18} strokeWidth={2.4} />
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column' }}>
+                  <span style={{ fontWeight: '700', fontSize: '0.85rem', color: '#1e293b' }}>Download App</span>
+                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>செயலி பதிவிறக்கம்</span>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Floating Modal for feedback form */}
       {isFeedbackOpen && (

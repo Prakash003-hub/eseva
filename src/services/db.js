@@ -9,7 +9,7 @@ import defaultFooterShowcase from '../config/footerShowcase.json';
 import defaultJobDetailsAd from '../config/jobDetailsAd.json';
 import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
 import defaultInfoItems from '../config/infoItems.json';
-import { generateUniqueJobSlugs } from '../utils/jobSlugs';
+import { generateUniqueJobSlugs } from '../utils/jobSlugs.js';
 
 
 // Get Google Apps Script Web App URL from Environment Variables
@@ -122,6 +122,8 @@ const callApiGet = async (action, queryParams = {}) => {
     return callMockFallback(action, queryParams);
   }
 };
+
+export { callApi, callApiGet, callApi as executeAppsScriptPost, callApiGet as executeAppsScriptGet };
 
 // --- HELPER: FILE UPLOADER TO GOOGLE DRIVE ---
 // Dedicated Job API Callers - Ensures ONLY the Job Sheet URL is used for jobs, and never the general sheet
@@ -2017,6 +2019,101 @@ Official Website$https://www.tnpsc.gov.in/
     
     case "getChatbotLeads":
       return JSON.parse(localStorage.getItem('mock_chatbot_leads') || '[]');
+
+    case "getPrintOrders": {
+      const stored = localStorage.getItem('subi_print_orders_db');
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (e) {}
+      }
+      const defaultMockOrders = [
+        {
+          orderId: "ORD-202611-1042",
+          customerName: "Karthik Raja",
+          mobileNumber: "9876543210",
+          email: "karthik@example.com",
+          fileName: "College_Certificates_A4.pdf",
+          totalPages: 4,
+          copies: 2,
+          printType: "single",
+          colourType: "colour",
+          paperSize: "A4",
+          orientation: "portrait",
+          pageRange: "All",
+          printAmount: 80,
+          serviceCharge: 2,
+          totalAmount: 82,
+          paymentMethod: "online",
+          paymentStatus: "Paid",
+          razorpayPaymentId: "pay_sample_1042",
+          printStatus: "Pending",
+          createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
+        },
+        {
+          orderId: "ORD-202611-1041",
+          customerName: "Senthil Kumar",
+          mobileNumber: "9443210987",
+          email: "senthil@example.com",
+          fileName: "Aadhaar_SmartCard.pdf",
+          totalPages: 2,
+          copies: 1,
+          printType: "duplex",
+          colourType: "bw",
+          paperSize: "A4",
+          orientation: "portrait",
+          pageRange: "All",
+          printAmount: 1,
+          serviceCharge: 1,
+          totalAmount: 2,
+          paymentMethod: "cash",
+          paymentStatus: "Unpaid",
+          printStatus: "Pending",
+          createdAt: new Date(Date.now() - 3600000 * 5).toISOString()
+        },
+        {
+          orderId: "ORD-202611-1039",
+          customerName: "Priya Murugan",
+          mobileNumber: "9123456780",
+          email: "priya@example.com",
+          fileName: "Passport_Photos_Sheet.pdf",
+          totalPages: 1,
+          copies: 3,
+          printType: "single",
+          colourType: "colour",
+          paperSize: "A4",
+          orientation: "portrait",
+          pageRange: "All",
+          printAmount: 30,
+          serviceCharge: 1,
+          totalAmount: 31,
+          paymentMethod: "online",
+          paymentStatus: "Paid",
+          razorpayPaymentId: "pay_sample_1039",
+          printStatus: "Completed",
+          createdAt: new Date(Date.now() - 3600000 * 24).toISOString()
+        }
+      ];
+      localStorage.setItem('subi_print_orders_db', JSON.stringify(defaultMockOrders));
+      return defaultMockOrders;
+    }
+
+    case "createPrintOrder": {
+      const stored = JSON.parse(localStorage.getItem('subi_print_orders_db') || '[]');
+      const newOrder = payload.payload || payload;
+      stored.unshift(newOrder);
+      localStorage.setItem('subi_print_orders_db', JSON.stringify(stored));
+      return { success: true, orderId: newOrder.orderId };
+    }
+
+    case "updatePrintOrderStatus": {
+      const stored = JSON.parse(localStorage.getItem('subi_print_orders_db') || '[]');
+      const p = payload.payload || payload;
+      const updated = stored.map(o => o.orderId === p.orderId ? { ...o, ...p } : o);
+      localStorage.setItem('subi_print_orders_db', JSON.stringify(updated));
+      return { success: true };
+    }
 
     default:
       console.warn("Unimplemented mock action: " + action);

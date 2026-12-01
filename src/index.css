@@ -2073,3 +2073,49 @@ input:focus, select:focus, textarea:focus {
   display: inline-block;
   animation: ctaBounceFinger 1.2s infinite ease-in-out;
 }
+
+/* Header Dropdown Menu Animation */
+@keyframes fadeInMenu {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Print Optimization */
+@media print {
+  .no-print,
+  .bottom-nav-bar,
+  #header-more-menu-btn,
+  #header-more-menu-dropdown,
+  #header-notification-bell-btn,
+  #profile-avatar-button,
+  .pwa-installer-banner,
+  .fixed-footer-banner,
+  .floating-chatbot-btn {
+    display: none !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .fixed-header {
+    position: static !important;
+    box-shadow: none !important;
+    border-bottom: 1.5px solid #cbd5e1 !important;
+  }
+
+  .layout-viewport-container,
+  .app-mobile-container {
+    max-width: 100% !important;
+    width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+}

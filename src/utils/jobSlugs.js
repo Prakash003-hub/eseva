@@ -1,5 +1,6 @@
 /**
- * Utility functions for generating stable, unique, SEO-friendly job slugs and route paths.
+ * Utility functions for generating stable, unique, SEO-friendly slugs and route paths
+ * for jobs, forms, and info articles.
  */
 
 export const slugifyTitle = (title) => {
@@ -12,33 +13,40 @@ export const slugifyTitle = (title) => {
 };
 
 /**
- * Ensures every job in an array has a deterministic, unique, URL-safe slug.
- * If a job already has a custom slug, it uses that; otherwise it generates
- * one from the title, disambiguating duplicates by appending a stable suffix.
+ * Generates deterministic, unique, URL-safe slugs for any collection of items.
  */
-export const generateUniqueJobSlugs = (jobs) => {
-  if (!Array.isArray(jobs)) return [];
+export const generateUniqueSlugs = (items, prefix = 'item') => {
+  if (!Array.isArray(items)) return [];
   const slugCounts = new Map();
 
-  return jobs.map((job) => {
-    let baseSlug = job.slug ? slugifyTitle(job.slug) : slugifyTitle(job.title);
+  return items.map((item) => {
+    let baseSlug = item.slug ? slugifyTitle(item.slug) : slugifyTitle(item.title);
     if (!baseSlug) {
-      baseSlug = `job-${job.id || 'alert'}`;
+      const cleanId = slugifyTitle(item.id);
+      if (cleanId) {
+        baseSlug = cleanId.startsWith(`${prefix}-`) ? cleanId : `${prefix}-${cleanId}`;
+      } else {
+        baseSlug = `${prefix}-item`;
+      }
     }
 
     let finalSlug = baseSlug;
     if (slugCounts.has(baseSlug)) {
       const count = slugCounts.get(baseSlug) + 1;
       slugCounts.set(baseSlug, count);
-      const idSuffix = job.id ? String(job.id).slice(-6) : count;
+      const idSuffix = item.id ? slugifyTitle(String(item.id).slice(-6)) || count : count;
       finalSlug = `${baseSlug}-${idSuffix}`;
     } else {
       slugCounts.set(baseSlug, 1);
     }
 
     return {
-      ...job,
+      ...item,
       slug: finalSlug
     };
   });
 };
+
+export const generateUniqueJobSlugs = (jobs) => generateUniqueSlugs(jobs, 'job');
+export const generateUniqueFormSlugs = (forms) => generateUniqueSlugs(forms, 'form');
+export const generateUniqueInfoSlugs = (infoItems) => generateUniqueSlugs(infoItems, 'info');

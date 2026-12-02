@@ -9,7 +9,7 @@ import defaultFooterShowcase from '../config/footerShowcase.json';
 import defaultJobDetailsAd from '../config/jobDetailsAd.json';
 import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
 import defaultInfoItems from '../config/infoItems.json';
-import { generateUniqueJobSlugs } from '../utils/jobSlugs.js';
+import { generateUniqueJobSlugs, generateUniqueFormSlugs, generateUniqueInfoSlugs } from '../utils/jobSlugs.js';
 
 
 // Get Google Apps Script Web App URL from Environment Variables
@@ -306,7 +306,8 @@ export const uploadJobImage = async (file) => {
 export const getForms = async () => {
   try {
     const data = await callApiGet("getForms");
-    return Array.isArray(data) ? data : [];
+    const list = Array.isArray(data) ? data : [];
+    return generateUniqueFormSlugs(list);
   } catch (err) {
     console.error("Error in getForms:", err);
     return [];
@@ -988,7 +989,7 @@ export const getInfoItems = async () => {
       if (local) {
         try {
           const parsed = JSON.parse(local);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) return generateUniqueInfoSlugs(parsed);
         } catch (e) {}
       }
     }
@@ -997,15 +998,15 @@ export const getInfoItems = async () => {
       if (res.ok) {
         const json = await res.json();
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
-          return json.data;
+          return generateUniqueInfoSlugs(json.data);
         }
       }
     } catch (e) {}
 
-    return defaultInfoItems || [];
+    return generateUniqueInfoSlugs(defaultInfoItems || []);
   } catch (err) {
     console.error("Error in getInfoItems:", err);
-    return defaultInfoItems || [];
+    return generateUniqueInfoSlugs(defaultInfoItems || []);
   }
 };
 
@@ -1581,26 +1582,16 @@ Official Website$https://www.tnpsc.gov.in/
     case "submitFormResponse": {
       const list = getMockList('mock_submissions');
       const p = payload.payload;
-      const phoneClean = (p.phone || '').toString().replace(/\D/g, '');
-      const aadharClean = (p.aadhar || '').toString().replace(/\D/g, '');
-      const formId = p.form_id;
 
-      // Find existing submission for this form_id + user to prevent duplicate rows
+      // Update only when an explicit draft/submission ID is passed
       let idx = -1;
       if (p.id) {
         idx = list.findIndex(s => s.id === p.id);
-      } else if (formId && (aadharClean || phoneClean)) {
-        idx = list.findIndex(s => s.form_id === formId && ((aadharClean && (s.aadhar || '').toString().replace(/\D/g, '') === aadharClean) || (phoneClean && (s.phone || '').toString().replace(/\D/g, '') === phoneClean)));
       }
 
       if (idx !== -1) {
         const existing = list[idx];
-        const isAlreadyFinal = existing.payment_status && existing.payment_status !== 'draft';
         const isNewSubmitFinal = p.payment_status && p.payment_status !== 'draft';
-
-        if (isAlreadyFinal && isNewSubmitFinal) {
-          throw new Error("You have already submitted an application for this service. Duplicate submissions are not permitted.");
-        }
 
         list[idx] = {
           ...existing,
@@ -1630,7 +1621,14 @@ Official Website$https://www.tnpsc.gov.in/
       
     case "getUserStatus": {
       const list = getMockList('mock_submissions');
-      return list.filter(s => s.dob === payload.dob && (s.phone === payload.phone || s.aadhar === payload.aadhar));
+      const reqPhone = (payload.phone || '').toString().replace(/\D/g, '').slice(-10);
+      const reqDob = (payload.dob || '').toString().split('T')[0].trim();
+      if (!reqPhone || !reqDob) return [];
+      return list.filter(s => {
+        const subPhone = (s.phone || '').toString().replace(/\D/g, '').slice(-10);
+        const subDob = (s.dob || '').toString().split('T')[0].trim();
+        return subPhone === reqPhone && subDob === reqDob;
+      });
     }
     
     case "getUserSubmissions": {

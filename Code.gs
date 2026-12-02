@@ -1024,29 +1024,8 @@ function submitFormResponseAction(payload) {
   var dobClean = payload.dob ? formatDateString(payload.dob) : "";
   var aadharClean = payload.aadhar ? formatNumberString(payload.aadhar) : "";
   
-  // Search for existing submission for this form_id + user to prevent creating duplicate rows
+  // Update only when an explicit submission id is provided
   var existingSubId = payload.id || "";
-  if (!existingSubId && payload.form_id && (aadharClean || phoneClean)) {
-    var subRows = getRowsFromSheet("Submissions");
-    for (var k = 0; k < subRows.length; k++) {
-      var sRow = subRows[k];
-      var sFormId = sRow.form_id ? sRow.form_id.toString() : "";
-      var sPhone = sRow.phone ? formatNumberString(sRow.phone) : "";
-      var sAadhar = sRow.aadhar ? formatNumberString(sRow.aadhar) : "";
-
-      if (sFormId === payload.form_id.toString() && ((aadharClean && sAadhar === aadharClean) || (phoneClean && sPhone === phoneClean))) {
-        var isAlreadyFinal = sRow.payment_status && sRow.payment_status !== "draft";
-        var isNewSubmitFinal = payload.payment_status && payload.payment_status !== "draft";
-
-        if (isAlreadyFinal && isNewSubmitFinal) {
-          throw new Error("You have already submitted an application for this service. Duplicate submissions are not permitted.");
-        }
-
-        existingSubId = sRow.id;
-        break;
-      }
-    }
-  }
 
   var subId = existingSubId || "sub-" + Math.random().toString(36).substring(2, 10);
   
@@ -1482,26 +1461,15 @@ function getUserStatusAction(phone, dob, aadhar) {
   var submissions = getRowsFromSheet("Submissions");
   var dobClean = dob ? formatDateString(dob) : "";
   var phoneClean = phone ? formatNumberString(phone) : "";
-  var aadharClean = aadhar ? formatNumberString(aadhar) : "";
-  
+
+  if (!phoneClean || !dobClean) {
+    return [];
+  }
+
   var filtered = submissions.filter(function(sub) {
     var subPhone = sub.phone ? formatNumberString(sub.phone) : "";
-    var subAadhar = sub.aadhar ? formatNumberString(sub.aadhar) : "";
     var subDob = sub.dob ? formatDateString(sub.dob) : "";
-    
-    // Match by Aadhar (primary identifier)
-    if (aadharClean && subAadhar === aadharClean) {
-      return true;
-    }
-    // Match by Phone
-    if (phoneClean && subPhone === phoneClean) {
-      // If DOB is provided, additionally match DOB
-      if (dobClean) {
-        return subDob === dobClean;
-      }
-      return true;
-    }
-    return false;
+    return subPhone === phoneClean && subDob === dobClean;
   });
   
   // Sort submissions descending by submitted_at

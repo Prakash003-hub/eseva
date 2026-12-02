@@ -8,6 +8,11 @@ import {
   parseOgConfig,
   resolveOgRecordForTarget
 } from '../src/utils/og.js';
+import {
+  generateUniqueFormSlugs,
+  generateUniqueInfoSlugs,
+  generateUniqueJobSlugs
+} from '../src/utils/jobSlugs.js';
 
 const botAgents = [
   'facebookexternalhit',
@@ -267,14 +272,14 @@ export default async function handler(req, res) {
     if (type === 'post') {
       localItems = mockData.posts || [];
     } else if (type === 'form') {
-      localItems = mockData.forms || [];
+      localItems = generateUniqueFormSlugs(mockData.forms || []);
     } else if (type === 'job') {
-      localItems = defaultMockJobs;
+      localItems = generateUniqueJobSlugs(defaultMockJobs);
     } else if (type === 'info') {
       try {
         const infoConfigPath = path.join(process.cwd(), 'public/data/infoItems.json');
         if (fs.existsSync(infoConfigPath)) {
-          localItems = JSON.parse(fs.readFileSync(infoConfigPath, 'utf8'));
+          localItems = generateUniqueInfoSlugs(JSON.parse(fs.readFileSync(infoConfigPath, 'utf8')));
         }
       } catch (e) {
         console.error('Failed to read infoItems.json in api/share:', e);
@@ -353,6 +358,8 @@ export default async function handler(req, res) {
       redirectPath = `/user?tab=jobs&jobId=${id}`;
     } else if (type === 'form') {
       redirectPath = `/user?tab=apply&formId=${id}`;
+    } else if (type === 'info') {
+      redirectPath = `/user?tab=info&infoId=${id}`;
     } else if (type === 'product' || type === 'accessories') {
       redirectPath = `/user?tab=accessories&productId=${id}`;
     }

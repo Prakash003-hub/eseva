@@ -108,7 +108,7 @@ import {
 } from 'lucide-react';
 import ChatbotFlowManager from '../components/admin/ChatbotFlowManager';
 import AdminPrintManager from '../components/admin/AdminPrintManager';
-import { slugifyTitle } from '../utils/jobSlugs';
+import { slugifyTitle, generateUniqueInfoSlugs } from '../utils/jobSlugs';
 
 const safeJsonParse = (str, fallback = []) => {
   if (!str) return fallback;
@@ -700,15 +700,41 @@ export default function AdminPortal({ systemSettings }) {
   const [isUploadingShowcaseImg, setIsUploadingShowcaseImg] = useState(false);
   const [isSavingShowcase, setIsSavingShowcase] = useState(false);
 
-  // Info Hub State (Stored in src/config/infoItems.json)
-  const [infoHubList, setInfoHubList] = useState(() => defaultInfoItems || []);
-  const [infoHubSearch, setInfoHubSearch] = useState('');
-  const [infoHubCategoryFilter, setInfoHubCategoryFilter] = useState('All');
-  const [editingInfoHubItem, setEditingInfoHubItem] = useState(null);
-  const [infoEditorTab, setInfoEditorTab] = useState('visual'); // 'visual' | 'json' | 'preview'
-  const [infoContentRawJson, setInfoContentRawJson] = useState('');
-  const [infoJsonError, setInfoJsonError] = useState(null);
+  // Info Hub State (Stored in src/config/infoItems.json) - Same structure as Jobs
+  const [infoHubList, setInfoHubList] = useState(() => generateUniqueInfoSlugs(defaultInfoItems || []));
+  const [editingInfoId, setEditingInfoId] = useState(null);
+  const [infoForm, setInfoForm] = useState({
+    title: '',
+    slug: '',
+    description: '',
+    start_date: '',
+    end_date: '',
+    img_url: '',
+    apply_url: '',
+    button_name: '',
+    details_doc: '',
+    coming_soon: false,
+    order_index: 0
+  });
+  const [uploadingInfoImg, setUploadingInfoImg] = useState(false);
   const [isSavingInfoHub, setIsSavingInfoHub] = useState(false);
+
+  const fetchAdminInfoItems = async () => {
+    try {
+      const data = await getInfoItems();
+      if (Array.isArray(data) && data.length > 0) {
+        setInfoHubList(generateUniqueInfoSlugs(data));
+      }
+    } catch (err) {
+      console.error('Error fetching info items:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (isAuth) {
+      fetchAdminInfoItems();
+    }
+  }, [isAuth]);
 
   // Job Details 5s Ad State (Frontend stored in jobDetailsAd.json)
   const [adSubTab, setAdSubTab] = useState('job-popup'); // 'job-popup' (9:16) | 'job-inner' (16:9)
@@ -3867,7 +3893,7 @@ export default function AdminPortal({ systemSettings }) {
   };
 
 
-  // --- INFO HUB HANDLERS (Frontend files: src/config/infoItems.json) ---
+  // --- INFO HUB HANDLERS (Same UI & UX as Jobs; stored in src/config/infoItems.json) ---
   const persistInfoHub = async (items) => {
     setIsSavingInfoHub(true);
     try {
@@ -3879,1151 +3905,556 @@ export default function AdminPortal({ systemSettings }) {
     }
   };
 
-  const handleOpenCreateInfoHubItem = () => {
-    const newItem = {
-      id: `info-${Date.now()}`,
+  const resetInfoForm = () => {
+    setEditingInfoId(null);
+    setInfoForm({
       title: '',
-      subtitle: '',
-      category: 'Govt Scheme',
-      img_url: '/banners/subi_esevai_banner.png',
-      date: new Date().toISOString().split('T')[0],
-      link_url: '',
-      link_label: '',
-      content: [
-        { type: 'h1', text: '' },
-        { type: 'p', text: '' }
-      ]
-    };
-    setEditingInfoHubItem(newItem);
-    setInfoContentRawJson(JSON.stringify(newItem.content, null, 2));
-    setInfoJsonError(null);
-    setInfoEditorTab('visual');
+      slug: '',
+      description: '',
+      start_date: '',
+      end_date: '',
+      img_url: '',
+      apply_url: '',
+      button_name: '',
+      details_doc: '',
+      coming_soon: false,
+      order_index: 0
+    });
   };
 
-  const handleOpenEditInfoHubItem = (item) => {
-    const copy = JSON.parse(JSON.stringify(item));
-    if (!Array.isArray(copy.content)) {
-      copy.content = [];
-    }
-    setEditingInfoHubItem(copy);
-    setInfoContentRawJson(JSON.stringify(copy.content, null, 2));
-    setInfoJsonError(null);
-    setInfoEditorTab('visual');
+  const convertInfoContentToDoc = (blocks) => {
+    if (!Array.isArray(blocks) || blocks.length === 0) return '';
+    return blocks.map((b) => {
+      if (!b) return '';
+      if (b.type === 'h1') return `H1: ${b.text || ''}`;
+      if (b.type === 'h2') return `H2: ${b.text || ''}`;
+      if (b.type === 'h3' || b.type === 'h4') return `H3: ${b.text || ''}`;
+      if (b.type === 'p') return b.text || '';
+      if (b.type === 'table') {
+        const lines = ['table:'];
+        if (Array.isArray(b.headers) && b.headers.length > 0) {
+          lines.push(b.headers.join('$'));
+        }
+        if (Array.isArray(b.rows)) {
+          b.rows.forEach((r) => {
+            if (Array.isArray(r)) lines.push(r.join('$'));
+            else if (r) lines.push(String(r));
+          });
+        }
+        return lines.join('\n');
+      }
+      if (b.type === 'img' && b.url) {
+        return b.caption ? `${b.caption}: ${b.url}` : b.url;
+      }
+      return b.text || '';
+    }).filter(Boolean).join('\n\n');
   };
 
-  const handleCloseInfoHubModal = () => {
-    setEditingInfoHubItem(null);
-    setInfoContentRawJson('');
-    setInfoJsonError(null);
-  };
-
-  const handleRawJsonChange = (val) => {
-    setInfoContentRawJson(val);
+  const handleInfoImageUpload = async (file) => {
+    if (!file) return;
+    setUploadingInfoImg(true);
     try {
-      const parsed = JSON.parse(val);
-      if (!Array.isArray(parsed)) {
-        setInfoJsonError("Content JSON must be an array of blocks: [ { type: 'h1', text: '...' }, ... ]");
-      } else {
-        setInfoJsonError(null);
-        setEditingInfoHubItem(prev => ({ ...prev, content: parsed }));
+      const res = await uploadPostImage(file);
+      setInfoForm(prev => ({ ...prev, img_url: res.img_url }));
+      alert('Info banner image uploaded successfully!');
+    } catch (err) {
+      console.error(err);
+      alert('Failed to upload info image.');
+    } finally {
+      setUploadingInfoImg(false);
+    }
+  };
+
+  const handleInfoSubmit = async (e) => {
+    e.preventDefault();
+    if (!infoForm.title.trim()) {
+      alert('Please enter an info title.');
+      return;
+    }
+
+    try {
+      const existingItem = editingInfoId
+        ? infoHubList.find(i => String(i.id) === String(editingInfoId))
+        : null;
+
+      const builtItem = {
+        ...(existingItem || {}),
+        id: editingInfoId || `info-${Date.now()}`,
+        title: infoForm.title.trim(),
+        slug: infoForm.slug || existingItem?.slug || '',
+        description: infoForm.description,
+        subtitle: infoForm.description,
+        start_date: infoForm.start_date,
+        end_date: infoForm.end_date,
+        date: infoForm.start_date || infoForm.end_date || existingItem?.date || '',
+        img_url: infoForm.img_url,
+        apply_url: infoForm.apply_url,
+        link_url: infoForm.apply_url,
+        button_name: infoForm.button_name,
+        link_label: infoForm.button_name,
+        details_doc: infoForm.details_doc,
+        coming_soon: Boolean(infoForm.coming_soon),
+        order_index: infoForm.order_index !== undefined ? parseInt(infoForm.order_index) || 0 : 0
+      };
+
+      // Clear legacy JSON blocks when edited via details_doc so details_doc renders cleanly
+      if (infoForm.details_doc && infoForm.details_doc.trim() !== '') {
+        delete builtItem.content;
+        delete builtItem.sections;
+      }
+
+      const existingIdx = editingInfoId
+        ? infoHubList.findIndex(item => String(item.id) === String(editingInfoId))
+        : -1;
+
+      const updatedList = existingIdx !== -1
+        ? infoHubList.map((item, idx) => (idx === existingIdx ? builtItem : item))
+        : [builtItem, ...infoHubList];
+
+      const sluggedList = generateUniqueInfoSlugs(updatedList);
+      setInfoHubList(sluggedList);
+      await persistInfoHub(sluggedList);
+      alert(editingInfoId ? 'Info details updated successfully!' : 'Info published successfully!');
+      resetInfoForm();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to save info details.');
+    }
+  };
+
+  const startEditInfo = (item) => {
+    setEditingInfoId(item.id);
+    const resolvedDoc = (item.details_doc && item.details_doc.trim() !== '')
+      ? item.details_doc
+      : convertInfoContentToDoc(item.content || item.sections);
+
+    setInfoForm({
+      title: item.title || '',
+      slug: item.slug || '',
+      description: item.description || item.subtitle || '',
+      start_date: item.start_date || item.date || '',
+      end_date: item.end_date || '',
+      img_url: item.img_url || '',
+      apply_url: item.apply_url || item.link_url || '',
+      button_name: item.button_name || item.link_label || '',
+      details_doc: resolvedDoc,
+      coming_soon: item.coming_soon === true || String(item.coming_soon).toLowerCase() === 'true',
+      order_index: item.order_index !== undefined ? parseInt(item.order_index) || 0 : 0
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDeleteInfoHubItem = async (infoId) => {
+    if (!window.confirm('Are you sure you want to delete this info listing?')) return;
+    try {
+      const updated = infoHubList.filter(item => String(item.id) !== String(infoId));
+      setInfoHubList(updated);
+      await persistInfoHub(updated);
+      if (String(editingInfoId) === String(infoId)) {
+        resetInfoForm();
       }
     } catch (err) {
-      setInfoJsonError(err.message);
+      console.error(err);
+      alert('Failed to delete info listing.');
     }
-  };
-
-  const handleAddContentBlock = (type) => {
-    if (!editingInfoHubItem) return;
-    let newBlock;
-    if (['h1', 'h2', 'h3', 'h4', 'p'].includes(type)) {
-      newBlock = { type, text: '' };
-    } else if (type === 'table') {
-      newBlock = {
-        type: 'table',
-        headers: ['Column 1', 'Column 2', 'Column 3'],
-        rows: [
-          ['Row 1 Value 1', 'Row 1 Value 2', 'Row 1 Value 3'],
-          ['Row 2 Value 1', 'Row 2 Value 2', 'Row 2 Value 3']
-        ]
-      };
-    } else if (type === 'img') {
-      newBlock = {
-        type: 'img',
-        url: '/banners/subi_esevai_banner.png',
-        caption: 'Image description'
-      };
-    } else {
-      newBlock = { type, text: '' };
-    }
-
-    const updatedContent = [...(editingInfoHubItem.content || []), newBlock];
-    setEditingInfoHubItem({ ...editingInfoHubItem, content: updatedContent });
-    setInfoContentRawJson(JSON.stringify(updatedContent, null, 2));
-  };
-
-  const handleUpdateContentBlock = (index, updatedBlock) => {
-    if (!editingInfoHubItem) return;
-    const updatedContent = [...editingInfoHubItem.content];
-    updatedContent[index] = updatedBlock;
-    setEditingInfoHubItem({ ...editingInfoHubItem, content: updatedContent });
-    setInfoContentRawJson(JSON.stringify(updatedContent, null, 2));
-  };
-
-  const handleRemoveContentBlock = (index) => {
-    if (!editingInfoHubItem) return;
-    const updatedContent = editingInfoHubItem.content.filter((_, i) => i !== index);
-    setEditingInfoHubItem({ ...editingInfoHubItem, content: updatedContent });
-    setInfoContentRawJson(JSON.stringify(updatedContent, null, 2));
-  };
-
-  const handleMoveContentBlock = (index, dir) => {
-    if (!editingInfoHubItem) return;
-    const newIdx = index + dir;
-    if (newIdx < 0 || newIdx >= editingInfoHubItem.content.length) return;
-    const updated = [...editingInfoHubItem.content];
-    const temp = updated[index];
-    updated[index] = updated[newIdx];
-    updated[newIdx] = temp;
-    setEditingInfoHubItem({ ...editingInfoHubItem, content: updated });
-    setInfoContentRawJson(JSON.stringify(updated, null, 2));
-  };
-
-  const handleSaveInfoHubItemModal = async (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (!editingInfoHubItem) return;
-
-    if (!editingInfoHubItem.title || !editingInfoHubItem.title.trim()) {
-      alert("Please provide an Info Title.");
-      return;
-    }
-
-    // If on JSON tab with error, prevent saving
-    if (infoEditorTab === 'json' && infoJsonError) {
-      alert("Please fix the JSON errors before saving: " + infoJsonError);
-      return;
-    }
-
-    let itemToSave = { ...editingInfoHubItem };
-    if (infoEditorTab === 'json') {
-      try {
-        itemToSave.content = JSON.parse(infoContentRawJson);
-      } catch (err) {
-        alert("Invalid JSON: " + err.message);
-        return;
-      }
-    }
-
-    const existingIdx = infoHubList.findIndex(item => item.id === itemToSave.id);
-    let updatedList;
-    if (existingIdx !== -1) {
-      updatedList = [...infoHubList];
-      updatedList[existingIdx] = itemToSave;
-    } else {
-      updatedList = [itemToSave, ...infoHubList];
-    }
-
-    setInfoHubList(updatedList);
-    await persistInfoHub(updatedList);
-    handleCloseInfoHubModal();
-    alert("✅ Info Entry saved successfully!");
-  };
-
-  const handleDeleteInfoHubItem = async (id) => {
-    if (!window.confirm("Are you sure you want to delete this Info entry?")) return;
-    const updated = infoHubList.filter(item => item.id !== id);
-    setInfoHubList(updated);
-    await persistInfoHub(updated);
-  };
-
-  const handleMoveInfoHubItem = async (index, dir) => {
-    const newIdx = index + dir;
-    if (newIdx < 0 || newIdx >= infoHubList.length) return;
-    const updated = [...infoHubList];
-    const temp = updated[index];
-    updated[index] = updated[newIdx];
-    updated[newIdx] = temp;
-    setInfoHubList(updated);
-    await persistInfoHub(updated);
   };
 
   const handleResetInfoHubDefaults = async () => {
     if (!window.confirm("Reset all Info entries to default templates (KMUT, CMCHIS, Ration Card, Patta/Chitta)?")) return;
-    setInfoHubList(defaultInfoItems);
-    await persistInfoHub(defaultInfoItems);
+    const sluggedDefaults = generateUniqueInfoSlugs(defaultInfoItems);
+    setInfoHubList(sluggedDefaults);
+    await persistInfoHub(sluggedDefaults);
+    resetInfoForm();
     alert("✅ Restored default Info Hub templates!");
   };
 
   const renderInfoHubManager = () => {
-    const filteredItems = infoHubList.filter(item => {
-      const matchQuery = !infoHubSearch.trim() || 
-        (item.title && item.title.toLowerCase().includes(infoHubSearch.toLowerCase())) ||
-        (item.subtitle && item.subtitle.toLowerCase().includes(infoHubSearch.toLowerCase())) ||
-        (item.category && item.category.toLowerCase().includes(infoHubSearch.toLowerCase()));
-      const matchCat = infoHubCategoryFilter === 'All' || item.category === infoHubCategoryFilter;
-      return matchQuery && matchCat;
-    });
-
-    const categories = ['All', ...new Set(infoHubList.map(item => item.category).filter(Boolean))];
+    const orderedInfoList = sortItems(infoHubList);
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        {/* Informational Header Banner */}
+      <div>
+        {/* Info Configuration & Sync Banner (Matches Jobs Tab Header Banner) */}
         <div style={{
-          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.06) 100%)',
+          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.08) 0%, rgba(5, 150, 105, 0.04) 100%)',
           border: '1.5px solid rgba(16, 185, 129, 0.3)',
-          borderRadius: '16px',
-          padding: '18px 22px',
+          borderRadius: '14px',
+          padding: '14px 18px',
+          marginBottom: '20px',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '16px',
-          boxShadow: '0 2px 10px rgba(0,0,0,0.03)'
+          gap: '12px'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div style={{
-              width: '46px',
-              height: '46px',
-              borderRadius: '12px',
+              width: '38px',
+              height: '38px',
+              borderRadius: '10px',
               background: 'var(--primary)',
               color: 'white',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)',
+              fontSize: '1.1rem',
               flexShrink: 0
             }}>
-              <Info size={24} />
+              <Info size={20} />
             </div>
             <div>
-              <h3 style={{ margin: '0 0 4px 0', fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
-                Info Hub Management (தகவல் மையம்)
-              </h3>
-              <p style={{ margin: 0, fontSize: '0.82rem', color: '#475569', lineHeight: '1.4' }}>
-                Manage citizen schemes, guidelines, tables, images, and links stored directly in frontend file (<code style={{ background: '#e2e8f0', padding: '1px 5px', borderRadius: '4px' }}>src/config/infoItems.json</code>).
-              </p>
+              <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span>Info Hub Management (தகவல் மையம்)</span>
+                <span style={{ fontSize: '0.68rem', background: '#ecfdf5', color: '#047857', padding: '2px 8px', borderRadius: '999px', border: '1px solid #a7f3d0', fontWeight: 700 }}>
+                  {isSavingInfoHub ? 'Saving...' : 'Synced'}
+                </span>
+              </div>
+              <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '2px' }}>
+                Manage citizen schemes, guidelines, tables, and info pages (<code style={{ background: '#e2e8f0', padding: '1px 5px', borderRadius: '4px' }}>src/config/infoItems.json</code>)
+              </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button
               type="button"
-              onClick={handleOpenCreateInfoHubItem}
-              className="premium-btn premium-btn-primary"
-              style={{ padding: '8px 16px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+              onClick={handleResetInfoHubDefaults}
+              className="premium-btn premium-btn-secondary"
+              style={{ padding: '7px 14px', fontSize: '0.75rem', height: 'auto', background: 'white', border: '1px solid var(--border-light)' }}
             >
-              <Plus size={16} /> Add New Info Post
+              ↺ Reset Defaults
             </button>
             <button
               type="button"
-              onClick={handleResetInfoHubDefaults}
-              className="premium-btn premium-btn-secondary"
-              style={{ padding: '8px 14px', fontSize: '0.82rem', cursor: 'pointer' }}
-              title="Reset to default items"
+              onClick={async () => {
+                await fetchAdminInfoItems();
+                alert('Info listings synchronized!');
+              }}
+              className="premium-btn premium-btn-primary"
+              style={{ padding: '7px 14px', fontSize: '0.75rem', height: 'auto' }}
             >
-              Reset Defaults
+              🔄 Sync Info
             </button>
           </div>
         </div>
 
-        {/* Search & Category Filter Bar */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', background: 'white', padding: '14px 18px', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
-              <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-              <input
-                type="text"
-                placeholder="Search info posts by title, subtitle, or category..."
-                value={infoHubSearch}
-                onChange={(e) => setInfoHubSearch(e.target.value)}
-                className="premium-input"
-                style={{ paddingLeft: '38px', margin: 0, fontSize: '0.85rem' }}
-              />
-            </div>
-            <span style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 600 }}>
-              Showing {filteredItems.length} of {infoHubList.length} articles
-            </span>
-          </div>
+        <div className="desktop-grid-2" style={{ gap: '20px' }}>
 
-          {/* Category Filter Pills */}
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {categories.map(cat => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setInfoHubCategoryFilter(cat)}
-                style={{
-                  padding: '4px 12px',
-                  borderRadius: '999px',
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  border: infoHubCategoryFilter === cat ? '1px solid var(--primary)' : '1px solid #e2e8f0',
-                  background: infoHubCategoryFilter === cat ? 'var(--primary)' : '#f8fafc',
-                  color: infoHubCategoryFilter === cat ? 'white' : '#475569',
-                  transition: 'all 0.15s ease'
-                }}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-        </div>
+          {/* Form: Add / Edit Info */}
+          <div>
+            <div className="premium-card" style={{ padding: '24px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
+              <h3 style={{ fontSize: '1.2rem', fontWeight: 800, marginBottom: '6px' }}>
+                {editingInfoId ? 'Edit Info Details' : 'Add New Info'}
+              </h3>
+              <p className="text-muted" style={{ fontSize: '0.75rem', marginBottom: '16px' }}>
+                Publish government scheme details, guidelines, and citizen information.
+              </p>
 
-        {/* Info Items Grid */}
-        {filteredItems.length === 0 ? (
-          <div style={{ background: 'white', padding: '40px 20px', borderRadius: '14px', border: '1px dashed #cbd5e1', textAlign: 'center' }}>
-            <Info size={40} style={{ color: '#cbd5e1', margin: '0 auto 10px auto' }} />
-            <h4 style={{ margin: '0 0 6px 0', color: '#334155' }}>No Info Items Found</h4>
-            <p style={{ margin: 0, fontSize: '0.85rem', color: '#64748b' }}>Try clearing the search filter or click "+ Add New Info Post".</p>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '16px' }}>
-            {filteredItems.map((item, idx) => (
-              <div
-                key={item.id}
-                style={{
-                  background: 'white',
-                  borderRadius: '14px',
-                  border: '1px solid #e2e8f0',
-                  padding: '16px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                  boxShadow: '0 1px 4px rgba(0,0,0,0.02)',
-                  transition: 'box-shadow 0.2s ease'
-                }}
-              >
-                {/* Card Top: Thumbnail, Title, Category */}
-                <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
-                  {item.img_url ? (
-                    <img
-                      src={item.img_url}
-                      alt={item.title}
-                      style={{
-                        width: '74px',
-                        height: '74px',
-                        objectFit: 'cover',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        flexShrink: 0,
-                        background: '#f8fafc'
-                      }}
+              <form onSubmit={handleInfoSubmit}>
+
+                {/* Info Title */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Info Title *</label>
+                  <input
+                    type="text"
+                    value={infoForm.title}
+                    onChange={(e) => setInfoForm({ ...infoForm, title: e.target.value })}
+                    placeholder="e.g. கலைஞர் மகளிர் உரிமைத் திட்டம் - வழிகாட்டுதல்கள்"
+                    className="premium-input"
+                    required
+                  />
+                </div>
+
+                {/* Description */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Description (Summary / Details) *</label>
+                  <textarea
+                    rows={3}
+                    value={infoForm.description}
+                    onChange={(e) => setInfoForm({ ...infoForm, description: e.target.value })}
+                    placeholder="Provide clear summary about the scheme, eligibility, documents required, or guidelines..."
+                    className="premium-input"
+                    required
+                  />
+                </div>
+
+                {/* Start Date & End Date */}
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <div className="premium-input-group" style={{ flex: 1 }}>
+                    <label className="premium-label">Start / Updated Date (Optional)</label>
+                    <input
+                      type="date"
+                      value={infoForm.start_date}
+                      onChange={(e) => setInfoForm({ ...infoForm, start_date: e.target.value })}
+                      className="premium-input"
                     />
-                  ) : (
-                    <div style={{
-                      width: '74px',
-                      height: '74px',
-                      borderRadius: '10px',
-                      background: 'rgba(16, 185, 129, 0.08)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: 'var(--primary)',
-                      flexShrink: 0
-                    }}>
-                      <Info size={28} />
+                  </div>
+
+                  <div className="premium-input-group" style={{ flex: 1 }}>
+                    <label className="premium-label">End Date (Optional)</label>
+                    <input
+                      type="date"
+                      value={infoForm.end_date}
+                      onChange={(e) => setInfoForm({ ...infoForm, end_date: e.target.value })}
+                      className="premium-input"
+                    />
+                  </div>
+                </div>
+
+                {/* Info Banner Image */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Info Banner Image (Optional)</label>
+                  {infoForm.img_url && (
+                    <div style={{ marginBottom: '10px', position: 'relative', width: '100%', height: '140px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-light)' }}>
+                      <img
+                        src={getImageUrl(infoForm.img_url)}
+                        referrerPolicy="no-referrer"
+                        alt="Uploaded banner"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setInfoForm(prev => ({ ...prev, img_url: '' }))}
+                        className="premium-btn premium-btn-danger"
+                        style={{ position: 'absolute', right: '6px', bottom: '6px', width: 'auto', padding: '4px 8px', fontSize: '0.7rem' }}
+                      >
+                        Remove Image
+                      </button>
                     </div>
                   )}
+                  <label className="premium-btn premium-btn-secondary" style={{ padding: '12px', fontSize: '0.85rem', display: 'flex', gap: '8px', cursor: 'pointer', background: 'white', border: '1.5px dashed var(--primary)' }}>
+                    <Upload size={16} style={{ color: 'var(--primary)' }} />
+                    {uploadingInfoImg ? 'Uploading banner...' : infoForm.img_url ? 'Change Uploaded Image' : 'Upload Local Image File'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      disabled={uploadingInfoImg}
+                      onChange={(e) => handleInfoImageUpload(e.target.files[0])}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={infoForm.img_url}
+                    onChange={(e) => setInfoForm({ ...infoForm, img_url: e.target.value })}
+                    placeholder="Or paste image path / URL (e.g. /banners/subi_esevai_banner.png)"
+                    className="premium-input"
+                    style={{ marginTop: '8px', fontSize: '0.8rem' }}
+                  />
+                </div>
 
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
-                      <span style={{
-                        background: 'rgba(16, 185, 129, 0.1)',
-                        color: 'var(--primary)',
-                        fontSize: '0.68rem',
-                        fontWeight: 800,
-                        padding: '2px 8px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(16, 185, 129, 0.2)'
-                      }}>
-                        {item.category || 'Information'}
-                      </span>
-                      {item.date && (
-                        <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>
-                          {item.date}
-                        </span>
-                      )}
-                    </div>
-                    <h4 style={{
-                      margin: '0 0 4px 0',
-                      fontSize: '0.94rem',
-                      fontWeight: 800,
-                      color: '#0f172a',
-                      lineHeight: '1.35',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical'
-                    }}>
+                {/* Action Link URL */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Official / Action Link URL (Optional)</label>
+                  <input
+                    type="text"
+                    value={infoForm.apply_url}
+                    onChange={(e) => setInfoForm({ ...infoForm, apply_url: e.target.value })}
+                    placeholder="e.g. /user?tab=apply or https://www.tn.gov.in"
+                    className="premium-input"
+                  />
+                  <span style={{ fontSize: '0.65rem', color: '#64748b' }}>
+                    Use local routes (e.g. '/user?tab=apply') or full web links. Leave blank to hide the button.
+                  </span>
+                </div>
+
+                {/* Custom Action Button Name */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Custom Action Button Name (Optional)</label>
+                  <input
+                    type="text"
+                    value={infoForm.button_name}
+                    onChange={(e) => setInfoForm({ ...infoForm, button_name: e.target.value })}
+                    placeholder="e.g. Visit Official Portal, Apply Now, View PDF"
+                    className="premium-input"
+                  />
+                  <span style={{ fontSize: '0.65rem', color: '#64748b' }}>
+                    Defaults to "Visit Official Link" if left blank.
+                  </span>
+                </div>
+
+                {/* Display Order Index */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Display Order Index (Priority)</label>
+                  <input
+                    type="number"
+                    value={infoForm.order_index ?? 0}
+                    onChange={(e) => setInfoForm({ ...infoForm, order_index: parseInt(e.target.value) || 0 })}
+                    placeholder="0"
+                    className="premium-input"
+                  />
+                  <span style={{ fontSize: '0.65rem', color: '#64748b' }}>
+                    Lower numbers appear first (e.g. 0, 1, 2...).
+                  </span>
+                </div>
+
+                {/* Rich Document Details */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Rich Document Details (Word-like Markdown Formatting)</label>
+                  <textarea
+                    rows={8}
+                    value={infoForm.details_doc}
+                    onChange={(e) => setInfoForm({ ...infoForm, details_doc: e.target.value })}
+                    placeholder="H1: Main Title&#10;H2: Sub-Heading&#10;H3: Paragraph Header&#10;--- (horizontal separator line)&#10;table:&#10;Requirement$Details&#10;Official Link$https://www.tn.gov.in/"
+                    className="premium-input"
+                    style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}
+                  />
+                  <span style={{ fontSize: '0.68rem', color: '#475569', lineHeight: '1.4', display: 'block', marginTop: '4px' }}>
+                    💡 <strong>Formatting Guide:</strong><br />
+                    • <strong>H1: Title</strong> | <strong>H2: Heading</strong> | <strong>H3: Sub-Heading</strong><br />
+                    • <strong>---</strong> (3 hyphens for horizontal divider line)<br />
+                    • <strong>table:</strong> followed by lines separated by <code>$</code> (or <code>,</code>) for green tables<br />
+                    • URLs starting with <code>https://</code> in tables or text automatically convert into clickable links!
+                  </span>
+                </div>
+
+                {/* Mark as Coming Soon Checkbox */}
+                <div className="premium-input-group" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
+                  <input
+                    type="checkbox"
+                    id="info-coming-soon-check"
+                    checked={infoForm.coming_soon}
+                    onChange={(e) => setInfoForm({ ...infoForm, coming_soon: e.target.checked })}
+                    style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: 'var(--primary)' }}
+                  />
+                  <label htmlFor="info-coming-soon-check" className="premium-label" style={{ margin: 0, cursor: 'pointer', fontWeight: 'bold' }}>
+                    Mark as Coming Soon (Upcoming)
+                  </label>
+                </div>
+
+                {/* Submit / Cancel Buttons */}
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button type="submit" className="premium-btn premium-btn-primary" style={{ flex: 2 }}>
+                    {editingInfoId ? 'Update Info' : 'Publish Info'}
+                  </button>
+                  {editingInfoId && (
+                    <button
+                      type="button"
+                      onClick={resetInfoForm}
+                      className="premium-btn premium-btn-secondary"
+                      style={{ flex: 1 }}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+
+              </form>
+            </div>
+          </div>
+
+          {/* List of Published Info */}
+          <div>
+            <h4 style={{ fontSize: '0.95rem', margin: '0 0 12px 16px', color: 'var(--text-light-muted)' }}>
+              Active Info Listings ({orderedInfoList.length} Listings)
+            </h4>
+            {orderedInfoList.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '30px', background: 'white', borderRadius: '12px', color: '#94a3b8' }}>
+                No info articles published yet. Fill out the form on the left to add your first info entry!
+              </div>
+            ) : (
+              orderedInfoList.map((item) => (
+                <div key={item.id} className="premium-card admin-item-card" style={{ alignItems: 'flex-start', padding: '14px', marginBottom: '12px' }}>
+                  <div style={{ flex: 1 }}>
+                    <h4 style={{ fontSize: '0.95rem', margin: '0 0 4px 0', color: '#1e293b', fontWeight: '800' }}>
                       {item.title}
                     </h4>
-                    {item.subtitle && (
-                      <p style={{
-                        margin: 0,
-                        fontSize: '0.78rem',
-                        color: '#64748b',
-                        lineHeight: '1.3',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap'
-                      }}>
-                        {item.subtitle}
-                      </p>
+                    <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '0 0 6px 0', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
+                      {item.description || item.subtitle}
+                    </p>
+
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '6px',
+                      padding: '2px 8px',
+                      margin: '4px 0'
+                    }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', fontFamily: 'monospace' }}>
+                        /info/{item.slug || item.id}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fullUrl = `${window.location.origin}/info/${item.slug || item.id}`;
+                          navigator.clipboard.writeText(fullUrl);
+                          alert(`Copied individual info link:\n${fullUrl}`);
+                        }}
+                        title="Copy full link"
+                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '1px', color: '#64748b', display: 'flex' }}
+                      >
+                        <Copy size={12} />
+                      </button>
+                      <a
+                        href={`/info/${item.slug || item.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open individual info page"
+                        style={{ color: '#0369a1', display: 'flex', alignItems: 'center' }}
+                      >
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
+                    {(item.end_date || item.start_date || item.date) && (
+                      <div style={{ marginTop: '4px', fontSize: '0.7rem', color: item.end_date ? '#ef4444' : '#64748b', fontWeight: 'bold' }}>
+                        {item.end_date
+                          ? `End: ${formatDate(item.end_date)}`
+                          : `Updated: ${formatDate(item.start_date || item.date)}`}
+                      </div>
                     )}
                   </div>
-                </div>
 
-                {/* Card Meta: Blocks summary & Link preview */}
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '8px 10px',
-                  borderRadius: '8px',
-                  background: '#f8fafc',
-                  fontSize: '0.74rem',
-                  color: '#475569'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <Code size={13} style={{ color: 'var(--primary)' }} />
-                    <span><b>{Array.isArray(item.content) ? item.content.length : 0}</b> content blocks</span>
-                  </div>
-                  {item.link_url && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', color: '#2563eb' }}>
-                      <ExternalLink size={12} />
-                      <span style={{ maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {item.link_label || 'Link'}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Card Bottom Actions */}
-                <div style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  borderTop: '1px solid #f1f5f9',
-                  paddingTop: '10px',
-                  marginTop: 'auto'
-                }}>
-                  {/* Reorder Buttons */}
-                  <div style={{ display: 'flex', gap: '4px' }}>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                     <button
                       type="button"
-                      disabled={idx === 0}
-                      onClick={() => handleMoveInfoHubItem(idx, -1)}
-                      className="premium-btn premium-btn-secondary"
-                      style={{ width: '28px', height: '28px', padding: 0, opacity: idx === 0 ? 0.4 : 1 }}
-                      title="Move Up"
+                      onClick={() => handleJumpToOgSet(`/info/${item.slug || item.id}`, item.title, item.description || item.subtitle || '')}
+                      className="premium-btn"
+                      style={{
+                        padding: '4px 8px',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        background: (ogSavedList[`info/${item.slug || item.id}`] || ogSavedList[`info/${item.id}`]) ? '#ecfdf5' : '#eff6ff',
+                        color: (ogSavedList[`info/${item.slug || item.id}`] || ogSavedList[`info/${item.id}`]) ? '#047857' : '#1d4ed8',
+                        border: (ogSavedList[`info/${item.slug || item.id}`] || ogSavedList[`info/${item.id}`]) ? '1px solid #a7f3d0' : '1px solid #bfdbfe',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        cursor: 'pointer',
+                        height: '32px'
+                      }}
+                      title="Set OG Image for this info"
                     >
-                      <ArrowUp size={13} />
+                      <ImageIcon size={13} />
+                      <span>{(ogSavedList[`info/${item.slug || item.id}`] || ogSavedList[`info/${item.id}`]) ? '✅ OG' : 'Set OG'}</span>
                     </button>
                     <button
                       type="button"
-                      disabled={idx === filteredItems.length - 1}
-                      onClick={() => handleMoveInfoHubItem(idx, 1)}
+                      onClick={() => startEditInfo(item)}
                       className="premium-btn premium-btn-secondary"
-                      style={{ width: '28px', height: '28px', padding: 0, opacity: idx === filteredItems.length - 1 ? 0.4 : 1 }}
-                      title="Move Down"
+                      style={{ width: '32px', height: '32px', padding: 0 }}
+                      title="Edit Info"
                     >
-                      <ArrowDown size={13} />
-                    </button>
-                  </div>
-
-                  {/* Edit / Delete Buttons */}
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditInfoHubItem(item)}
-                      className="premium-btn premium-btn-primary"
-                      style={{ padding: '6px 12px', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      <Edit size={13} /> Edit Article
+                      <Edit size={14} />
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteInfoHubItem(item.id)}
                       className="premium-btn premium-btn-danger"
-                      style={{ width: '30px', height: '30px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                      title="Delete Entry"
+                      style={{ width: '32px', height: '32px', padding: 0 }}
+                      title="Delete Info"
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
-        )}
 
-        {/* --- FULL SCREEN MODAL: INFO ARTICLE EDITOR --- */}
-        {editingInfoHubItem && (
-          <div style={{
-            position: 'fixed',
-            top: 0, left: 0, right: 0, bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.7)',
-            backdropFilter: 'blur(6px)',
-            zIndex: 99999,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px'
-          }}>
-            <div style={{
-              background: 'white',
-              width: '100%',
-              maxWidth: '960px',
-              maxHeight: '92vh',
-              borderRadius: '20px',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-              overflow: 'hidden'
-            }}>
-              {/* Modal Header */}
-              <div style={{
-                padding: '16px 22px',
-                borderBottom: '1px solid #e2e8f0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: '#f8fafc'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{
-                    width: '36px',
-                    height: '36px',
-                    borderRadius: '10px',
-                    background: 'var(--primary)',
-                    color: 'white',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center'
-                  }}>
-                    <Info size={20} />
-                  </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
-                      {editingInfoHubItem.title ? editingInfoHubItem.title : 'New Info Hub Article'}
-                    </h3>
-                    <span style={{ fontSize: '0.74rem', color: '#64748b' }}>
-                      Configure basic details, headings (h1-h4), tables, inline images, and links.
-                    </span>
-                  </div>
-                </div>
-
-                {/* Editor Mode Tabs (Visual / JSON / Live Preview) */}
-                <div style={{ display: 'flex', gap: '4px', background: '#e2e8f0', padding: '3px', borderRadius: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setInfoEditorTab('visual')}
-                    style={{
-                      padding: '4px 12px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      fontSize: '0.74rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: infoEditorTab === 'visual' ? 'white' : 'transparent',
-                      color: infoEditorTab === 'visual' ? 'var(--primary)' : '#475569'
-                    }}
-                  >
-                    Visual Editor
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInfoContentRawJson(JSON.stringify(editingInfoHubItem.content || [], null, 2));
-                      setInfoEditorTab('json');
-                    }}
-                    style={{
-                      padding: '4px 12px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      fontSize: '0.74rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: infoEditorTab === 'json' ? 'white' : 'transparent',
-                      color: infoEditorTab === 'json' ? 'var(--primary)' : '#475569',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
-                  >
-                    <Code size={13} /> Raw JSON
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInfoEditorTab('preview')}
-                    style={{
-                      padding: '4px 12px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      fontSize: '0.74rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      background: infoEditorTab === 'preview' ? 'white' : 'transparent',
-                      color: infoEditorTab === 'preview' ? 'var(--primary)' : '#475569',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px'
-                    }}
-                  >
-                    <Eye size={13} /> Preview
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCloseInfoHubModal}
-                    style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '4px 6px', color: '#64748b' }}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Modal Body */}
-              <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {/* Basic Fields (Always visible) */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px', background: '#f8fafc', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ gridColumn: 'span 2' }}>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Article Title (English & Tamil) *
-                    </label>
-                    <input
-                      type="text"
-                      value={editingInfoHubItem.title}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, title: e.target.value })}
-                      placeholder="e.g. கலைஞர் மகளிர் உரிமைத் திட்டம் - வழிகாட்டுதல்கள் (KMUT Guidelines)"
-                      className="premium-input"
-                      style={{ fontSize: '0.88rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Subtitle / Brief Summary
-                    </label>
-                    <input
-                      type="text"
-                      value={editingInfoHubItem.subtitle || ''}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, subtitle: e.target.value })}
-                      placeholder="e.g. குடும்பத் தலைவிகளுக்கு மாதம் ₹1,000 வழங்கும் அரசுத் திட்டம்"
-                      className="premium-input"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Category
-                    </label>
-                    <input
-                      type="text"
-                      value={editingInfoHubItem.category || ''}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, category: e.target.value })}
-                      placeholder="e.g. Govt Scheme, Health Scheme, Land Records"
-                      className="premium-input"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Cover Image URL
-                    </label>
-                    <input
-                      type="text"
-                      value={editingInfoHubItem.img_url || ''}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, img_url: e.target.value })}
-                      placeholder="/banners/subi_esevai_banner.png or full URL"
-                      className="premium-input"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Date
-                    </label>
-                    <input
-                      type="date"
-                      value={editingInfoHubItem.date || ''}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, date: e.target.value })}
-                      className="premium-input"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Action Link URL (Official Portal / WhatsApp)
-                    </label>
-                    <input
-                      type="text"
-                      value={editingInfoHubItem.link_url || ''}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, link_url: e.target.value })}
-                      placeholder="https://kmut.tn.gov.in or /user?tab=apply"
-                      className="premium-input"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="premium-label" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
-                      Action Link Button Label
-                    </label>
-                    <input
-                      type="text"
-                      value={editingInfoHubItem.link_label || ''}
-                      onChange={(e) => setEditingInfoHubItem({ ...editingInfoHubItem, link_label: e.target.value })}
-                      placeholder="e.g. அதிகாரப்பூர்வ தளம் / Official Portal"
-                      className="premium-input"
-                      style={{ fontSize: '0.85rem' }}
-                    />
-                  </div>
-                </div>
-
-                {/* --- TAB CONTENT: VISUAL EDITOR --- */}
-                {infoEditorTab === 'visual' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                      <span style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
-                        Content Blocks ({editingInfoHubItem.content?.length || 0})
-                      </span>
-                      {/* Add Block Toolbar */}
-                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('h1')}
-                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + H1
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('h2')}
-                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + H2
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('h3')}
-                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + H3
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('h4')}
-                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + H4
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('p')}
-                          style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + Paragraph
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('table')}
-                          style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + Table
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleAddContentBlock('img')}
-                          style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', padding: '4px 8px', borderRadius: '6px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer' }}
-                        >
-                          + Line Image
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Blocks List */}
-                    {(!editingInfoHubItem.content || editingInfoHubItem.content.length === 0) ? (
-                      <div style={{ padding: '24px', border: '1px dashed #cbd5e1', borderRadius: '10px', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
-                        No content blocks yet. Click any button above (+ H1, + H2, + Table, + Image) to add sections.
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {editingInfoHubItem.content.map((block, bIdx) => (
-                          <div
-                            key={bIdx}
-                            style={{
-                              border: '1px solid #e2e8f0',
-                              borderRadius: '10px',
-                              padding: '12px 14px',
-                              background: '#ffffff',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '8px'
-                            }}
-                          >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                              <span style={{
-                                fontSize: '0.72rem',
-                                fontWeight: 800,
-                                textTransform: 'uppercase',
-                                padding: '2px 8px',
-                                borderRadius: '4px',
-                                background: block.type === 'table' ? '#ecfdf5' : block.type === 'img' ? '#eff6ff' : '#f1f5f9',
-                                color: block.type === 'table' ? '#047857' : block.type === 'img' ? '#1d4ed8' : '#334155'
-                              }}>
-                                Block #{bIdx + 1}: {block.type}
-                              </span>
-
-                              <div style={{ display: 'flex', gap: '4px' }}>
-                                <button
-                                  type="button"
-                                  disabled={bIdx === 0}
-                                  onClick={() => handleMoveContentBlock(bIdx, -1)}
-                                  className="premium-btn premium-btn-secondary"
-                                  style={{ width: '24px', height: '24px', padding: 0, opacity: bIdx === 0 ? 0.4 : 1 }}
-                                >
-                                  <ArrowUp size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={bIdx === editingInfoHubItem.content.length - 1}
-                                  onClick={() => handleMoveContentBlock(bIdx, 1)}
-                                  className="premium-btn premium-btn-secondary"
-                                  style={{ width: '24px', height: '24px', padding: 0, opacity: bIdx === editingInfoHubItem.content.length - 1 ? 0.4 : 1 }}
-                                >
-                                  <ArrowDown size={12} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveContentBlock(bIdx)}
-                                  className="premium-btn premium-btn-danger"
-                                  style={{ width: '24px', height: '24px', padding: 0 }}
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Block Field Renderers */}
-                            {['h1', 'h2', 'h3', 'h4'].includes(block.type) && (
-                              <input
-                                type="text"
-                                value={block.text || ''}
-                                onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, text: e.target.value })}
-                                placeholder={`Enter ${block.type.toUpperCase()} heading text...`}
-                                className="premium-input"
-                                style={{ margin: 0, fontSize: block.type === 'h1' ? '1rem' : block.type === 'h2' ? '0.92rem' : '0.85rem', fontWeight: 700 }}
-                              />
-                            )}
-
-                            {block.type === 'p' && (
-                              <textarea
-                                rows={3}
-                                value={block.text || ''}
-                                onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, text: e.target.value })}
-                                placeholder="Enter paragraph text (Tamil & English)..."
-                                className="premium-input"
-                                style={{ margin: 0, fontSize: '0.85rem' }}
-                              />
-                            )}
-
-                            {block.type === 'img' && (
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                                <input
-                                  type="text"
-                                  value={block.url || ''}
-                                  onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, url: e.target.value })}
-                                  placeholder="Image URL (e.g. /banners/subi_esevai_banner.png)"
-                                  className="premium-input"
-                                  style={{ margin: 0, fontSize: '0.82rem' }}
-                                />
-                                <input
-                                  type="text"
-                                  value={block.caption || ''}
-                                  onChange={(e) => handleUpdateContentBlock(bIdx, { ...block, caption: e.target.value })}
-                                  placeholder="Optional caption under image"
-                                  className="premium-input"
-                                  style={{ margin: 0, fontSize: '0.82rem' }}
-                                />
-                              </div>
-                            )}
-
-                            {block.type === 'table' && (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
-                                  Headers (comma separated):
-                                </label>
-                                <input
-                                  type="text"
-                                  value={Array.isArray(block.headers) ? block.headers.join(', ') : ''}
-                                  onChange={(e) => handleUpdateContentBlock(bIdx, {
-                                    ...block,
-                                    headers: e.target.value.split(',').map(s => s.trim())
-                                  })}
-                                  placeholder="Header 1, Header 2, Header 3"
-                                  className="premium-input"
-                                  style={{ margin: 0, fontSize: '0.82rem' }}
-                                />
-                                <label style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
-                                  Rows (one row per line, comma separated):
-                                </label>
-                                <textarea
-                                  rows={4}
-                                  value={Array.isArray(block.rows) ? block.rows.map(r => Array.isArray(r) ? r.join(', ') : r).join('\n') : ''}
-                                  onChange={(e) => handleUpdateContentBlock(bIdx, {
-                                    ...block,
-                                    rows: e.target.value.split('\n').filter(Boolean).map(rowStr => rowStr.split(',').map(s => s.trim()))
-                                  })}
-                                  placeholder="Col 1, Col 2, Col 3\nRow 2 Col 1, Row 2 Col 2, Row 2 Col 3"
-                                  className="premium-input"
-                                  style={{ margin: 0, fontSize: '0.82rem', fontFamily: 'monospace' }}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* --- TAB CONTENT: RAW JSON CODE EDITOR --- */}
-                {infoEditorTab === 'json' && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#334155' }}>
-                        JSON Array of Content Blocks (h1, h2, h3, h4, p, table, img):
-                      </span>
-                      {infoJsonError ? (
-                        <span style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 700 }}>
-                          ❌ Syntax Error: {infoJsonError}
-                        </span>
-                      ) : (
-                        <span style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: 700 }}>
-                          ✅ Valid JSON Array
-                        </span>
-                      )}
-                    </div>
-                    <textarea
-                      rows={14}
-                      value={infoContentRawJson}
-                      onChange={(e) => handleRawJsonChange(e.target.value)}
-                      className="premium-input"
-                      style={{
-                        margin: 0,
-                        fontFamily: 'Consolas, monospace',
-                        fontSize: '0.84rem',
-                        lineHeight: '1.45',
-                        background: '#0f172a',
-                        color: '#f8fafc',
-                        border: infoJsonError ? '2px solid #ef4444' : '1px solid #334155'
-                      }}
-                    />
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          try {
-                            const parsed = JSON.parse(infoContentRawJson);
-                            setInfoContentRawJson(JSON.stringify(parsed, null, 2));
-                            setInfoJsonError(null);
-                          } catch (e) {
-                            alert("Cannot prettify invalid JSON: " + e.message);
-                          }
-                        }}
-                        style={{ padding: '4px 10px', fontSize: '0.75rem', borderRadius: '6px', background: '#f1f5f9', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                      >
-                        Format / Prettify JSON
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* --- TAB CONTENT: LIVE PREVIEW --- */}
-                {infoEditorTab === 'preview' && (
-                  <div style={{
-                    border: '1px solid #cbd5e1',
-                    borderRadius: '16px',
-                    padding: '24px',
-                    background: '#f8fafc',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '16px'
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{
-                        background: 'rgba(16, 185, 129, 0.12)',
-                        color: 'var(--primary)',
-                        fontSize: '0.74rem',
-                        fontWeight: 800,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(16, 185, 129, 0.25)'
-                      }}>
-                        {editingInfoHubItem.category || 'Information'}
-                      </span>
-                      {editingInfoHubItem.date && (
-                        <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
-                          📅 {editingInfoHubItem.date}
-                        </span>
-                      )}
-                    </div>
-
-                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: '#0f172a', margin: 0, lineHeight: '1.3' }}>
-                      {editingInfoHubItem.title || 'Untitled Article'}
-                    </h2>
-
-                    {editingInfoHubItem.subtitle && (
-                      <p style={{ color: '#64748b', fontSize: '0.92rem', margin: 0 }}>
-                        {editingInfoHubItem.subtitle}
-                      </p>
-                    )}
-
-                    {editingInfoHubItem.img_url && (
-                      <div style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e2e8f0', maxHeight: '280px' }}>
-                        <img
-                          src={editingInfoHubItem.img_url}
-                          alt="Cover"
-                          style={{ width: '100%', height: 'auto', maxHeight: '280px', objectFit: 'cover' }}
-                        />
-                      </div>
-                    )}
-
-                    {/* Preview rendered blocks */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '8px' }}>
-                      {(editingInfoHubItem.content || []).map((block, idx) => {
-                        if (block.type === 'h1') {
-                          return (
-                            <h2 key={idx} style={{ fontSize: '1.25rem', fontWeight: 800, color: '#166534', borderBottom: '2px solid rgba(16, 185, 129, 0.25)', paddingBottom: '6px', margin: '8px 0 0 0' }}>
-                              {block.text}
-                            </h2>
-                          );
-                        }
-                        if (block.type === 'h2') {
-                          return (
-                            <h3 key={idx} style={{ fontSize: '1.1rem', fontWeight: 800, color: '#15803d', margin: '6px 0 0 0' }}>
-                              {block.text}
-                            </h3>
-                          );
-                        }
-                        if (block.type === 'h3') {
-                          return (
-                            <h4 key={idx} style={{ fontSize: '0.98rem', fontWeight: 800, color: '#1e293b', margin: '4px 0 0 0' }}>
-                              {block.text}
-                            </h4>
-                          );
-                        }
-                        if (block.type === 'h4') {
-                          return (
-                            <h5 key={idx} style={{ fontSize: '0.88rem', fontWeight: 700, color: '#334155', margin: '2px 0 0 0' }}>
-                              {block.text}
-                            </h5>
-                          );
-                        }
-                        if (block.type === 'p') {
-                          return (
-                            <p key={idx} style={{ fontSize: '0.88rem', lineHeight: '1.65', color: '#334155', margin: 0 }}>
-                              {block.text}
-                            </p>
-                          );
-                        }
-                        if (block.type === 'table') {
-                          return (
-                            <div key={idx} style={{ overflowX: 'auto', borderRadius: '10px', border: '1px solid #cbd5e1', background: 'white' }}>
-                              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
-                                {block.headers && (
-                                  <thead>
-                                    <tr style={{ background: '#f1f5f9' }}>
-                                      {block.headers.map((h, hIdx) => (
-                                        <th key={hIdx} style={{ padding: '8px 12px', textAlign: 'left', fontWeight: 700, color: '#334155', borderBottom: '1px solid #cbd5e1' }}>
-                                          {h}
-                                        </th>
-                                      ))}
-                                    </tr>
-                                  </thead>
-                                )}
-                                <tbody>
-                                  {(block.rows || []).map((row, rIdx) => (
-                                    <tr key={rIdx} style={{ background: rIdx % 2 === 0 ? 'white' : '#f8fafc' }}>
-                                      {(Array.isArray(row) ? row : [row]).map((cell, cIdx) => (
-                                        <td key={cIdx} style={{ padding: '8px 12px', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-                                          {cell}
-                                        </td>
-                                      ))}
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-                          );
-                        }
-                        if (block.type === 'img') {
-                          return (
-                            <div key={idx} style={{ borderRadius: '12px', overflow: 'hidden', border: '1px solid #e2e8f0', background: 'white', padding: '6px' }}>
-                              <img src={block.url} alt={block.caption || 'Illustration'} style={{ width: '100%', maxHeight: '240px', objectFit: 'contain' }} />
-                              {block.caption && (
-                                <p style={{ fontSize: '0.74rem', color: '#64748b', textAlign: 'center', margin: '4px 0 0 0' }}>
-                                  {block.caption}
-                                </p>
-                              )}
-                            </div>
-                          );
-                        }
-                        return null;
-                      })}
-                    </div>
-
-                    {editingInfoHubItem.link_url && (
-                      <div style={{ marginTop: '10px', paddingTop: '10px', borderTop: '1px solid #e2e8f0' }}>
-                        <button
-                          type="button"
-                          className="premium-btn premium-btn-primary"
-                          style={{ width: '100%', padding: '12px', fontSize: '0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                        >
-                          {editingInfoHubItem.link_label || 'Visit Official Link'} <ExternalLink size={16} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Modal Footer */}
-              <div style={{
-                padding: '14px 22px',
-                borderTop: '1px solid #e2e8f0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'flex-end',
-                gap: '10px',
-                background: '#f8fafc'
-              }}>
-                <button
-                  type="button"
-                  onClick={handleCloseInfoHubModal}
-                  className="premium-btn premium-btn-secondary"
-                  style={{ padding: '10px 18px', fontSize: '0.85rem' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveInfoHubItemModal}
-                  className="premium-btn premium-btn-primary"
-                  style={{ padding: '10px 22px', fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}
-                >
-                  <Save size={16} /> Save Info Entry
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        </div>
       </div>
     );
   };
@@ -6681,8 +6112,66 @@ ${fullUrl}`);
                       )}
                     </h4>
                     <p className="text-muted" style={{ fontSize: '0.8rem' }}>{form.description}</p>
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '6px',
+                      padding: '2px 8px',
+                      margin: '4px 0'
+                    }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--primary)', fontFamily: 'monospace' }}>
+                        /form/{form.slug || form.id}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const fullUrl = `${window.location.origin}/form/${form.slug || form.id}`;
+                          navigator.clipboard.writeText(fullUrl);
+                          alert(`Copied individual form link:\n${fullUrl}`);
+                        }}
+                        title="Copy full link"
+                        style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '1px', color: '#64748b', display: 'flex' }}
+                      >
+                        <Copy size={12} />
+                      </button>
+                      <a
+                        href={`/form/${form.slug || form.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open individual form page"
+                        style={{ color: '#0369a1', display: 'flex', alignItems: 'center' }}
+                      >
+                        <ExternalLink size={12} />
+                      </a>
+                    </div>
                   </div>
-                  <div style={{ display: 'flex', gap: '6px' }}>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToOgSet(`/form/${form.slug || form.id}`, form.title, form.description)}
+                      className="premium-btn"
+                      style={{
+                        padding: '4px 8px',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        background: (ogSavedList[`form/${form.slug || form.id}`] || ogSavedList[`form/${form.id}`]) ? '#ecfdf5' : '#eff6ff',
+                        color: (ogSavedList[`form/${form.slug || form.id}`] || ogSavedList[`form/${form.id}`]) ? '#047857' : '#1d4ed8',
+                        border: (ogSavedList[`form/${form.slug || form.id}`] || ogSavedList[`form/${form.id}`]) ? '1px solid #a7f3d0' : '1px solid #bfdbfe',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        cursor: 'pointer',
+                        height: '36px'
+                      }}
+                      title="Set OG Image for this form"
+                    >
+                      <ImageIcon size={13} />
+                      <span>{(ogSavedList[`form/${form.slug || form.id}`] || ogSavedList[`form/${form.id}`]) ? '✅ OG' : 'Set OG'}</span>
+                    </button>
                     <button onClick={() => moveItem('form', forms, idx, 'up')} className="premium-btn premium-btn-secondary" style={{ width: '36px', height: '36px', padding: 0 }} title="Move Up">↑</button>
                     <button onClick={() => moveItem('form', forms, idx, 'down')} className="premium-btn premium-btn-secondary" style={{ width: '36px', height: '36px', padding: 0 }} title="Move Down">↓</button>
                     <button onClick={() => handleDuplicateForm(form.id)} className="premium-btn premium-btn-success" style={{ width: '36px', height: '36px', padding: 0 }} title="Duplicate Template">
@@ -7102,7 +6591,66 @@ ${fullUrl}`);
                             </option>
                           ))}
                         </select>
-                        <button type="button" onClick={() => setOgCustomPath('/form/form-slzjghgr')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/form/[slug]</button> {' '}
+                        <select 
+                          value={ogCustomPath.startsWith('/form/') ? ogCustomPath : ''} 
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setOgCustomPath(e.target.value);
+                              const selectedFormItem = forms.find(f => `/form/${f.slug || f.id}` === e.target.value || `/form/${f.id}` === e.target.value);
+                              if (selectedFormItem) {
+                                if (selectedFormItem.title) setOgTitle(selectedFormItem.title);
+                                if (selectedFormItem.description) setOgDescription(selectedFormItem.description);
+                              }
+                            }
+                          }}
+                          style={{
+                            padding: '2px 8px',
+                            fontSize: '0.72rem',
+                            borderRadius: '4px',
+                            border: '1px solid #7dd3fc',
+                            background: '#e0f2fe',
+                            color: '#0369a1',
+                            fontWeight: '700',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <option value="">📄 Select Individual Form Path ({forms.length} forms)...</option>
+                          {forms.map(f => (
+                            <option key={f.id} value={`/form/${f.slug || f.id}`}>
+                              /form/{f.slug || f.id} ({(f.title || '').slice(0, 35)})
+                            </option>
+                          ))}
+                        </select>
+                        <select 
+                          value={ogCustomPath.startsWith('/info/') ? ogCustomPath : ''} 
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              setOgCustomPath(e.target.value);
+                              const selectedInfoItem = infoHubList.find(i => `/info/${i.slug || i.id}` === e.target.value || `/info/${i.id}` === e.target.value);
+                              if (selectedInfoItem) {
+                                if (selectedInfoItem.title) setOgTitle(selectedInfoItem.title);
+                                if (selectedInfoItem.subtitle) setOgDescription(selectedInfoItem.subtitle);
+                              }
+                            }
+                          }}
+                          style={{
+                            padding: '2px 8px',
+                            fontSize: '0.72rem',
+                            borderRadius: '4px',
+                            border: '1px solid #7dd3fc',
+                            background: '#e0f2fe',
+                            color: '#0369a1',
+                            fontWeight: '700',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <option value="">ℹ️ Select Individual Info Path ({infoHubList.length} info)...</option>
+                          {infoHubList.map(i => (
+                            <option key={i.id} value={`/info/${i.slug || i.id}`}>
+                              /info/{i.slug || i.id} ({(i.title || '').slice(0, 35)})
+                            </option>
+                          ))}
+                        </select>
                         <button type="button" onClick={() => setOgCustomPath('/post/post-101')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/post/[slug]</button> {' '}
                         <button type="button" onClick={() => setOgCustomPath('/')} style={{ border: 'none', background: '#e0f2fe', color: '#0369a1', borderRadius: '4px', padding: '2px 6px', fontSize: '0.65rem', cursor: 'pointer', fontWeight: '700' }}>/ (Default Fallback)</button>
                       </span>

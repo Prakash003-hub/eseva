@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams, useNavigate } from 'react-router-dom';
 import { Home, Plus, Users, Package, Megaphone, FileText, CheckCircle, Briefcase, X, Bot, Info } from 'lucide-react';
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -19,7 +19,7 @@ import {
   playNotificationSound,
   sendDeviceNotification
 } from './services/notificationManager';
-import { registerUser, loginUser, getSettings, getPosts, getForms, getJobs, getAnnouncements } from './services/db';
+import { getSettings, getPosts, getForms, getJobs, getAnnouncements } from './services/db';
 import { useScrollReveal } from './utils/scrollReveal';
 
 // Web Audio API Synthesizer for Soft Mechanical Keyboard Typing Audio Feedback
@@ -153,6 +153,7 @@ function TrollPage() {
 
 function PortalLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Auto-scroll window and frame content to top whenever route or search parameters change
@@ -165,15 +166,15 @@ function PortalLayout() {
   // Activate scroll-triggered motion UI animations for all existing elements
   useScrollReveal([location.pathname, location.search]);
 
-  // Auth state
-  const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('whatsbro_user');
-    return saved ? JSON.parse(saved) : null;
-  });
+  // Auth state removed (no citizen login required)
+  const currentUser = null;
 
   const [systemSettings, setSystemSettings] = useState(null);
 
   useEffect(() => {
+    try {
+      localStorage.removeItem('whatsbro_user');
+    } catch (e) {}
     getSettings().then(data => {
       if (data) setSystemSettings(data);
     }).catch(err => console.error('Failed to load settings in App.jsx', err));
@@ -193,18 +194,6 @@ function PortalLayout() {
     return () => window.removeEventListener('keydown', handleGlobalKeydown, { capture: true });
   }, []);
 
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
-
-  // Login form state (Phone + Aadhaar + Email)
-  const [loginPhone, setLoginPhone] = useState('');
-  const [loginAadhar, setLoginAadhar] = useState('');
-  const [loginEmail, setLoginEmail] = useState('');
-
-  // Alerts and loading
-  const [authError, setAuthError] = useState('');
-  const [authSuccess, setAuthSuccess] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState(() => window.deferredPrompt || null);
 
   useEffect(() => {
@@ -276,7 +265,7 @@ function PortalLayout() {
 
   // Lock body & document scroll when any modal is open to keep screen fixed and prevent background scrolling
   useEffect(() => {
-    if (isAuthModalOpen || isNotificationOpen || isInstallModalOpen) {
+    if (isNotificationOpen || isInstallModalOpen) {
       const originalBodyOverflow = document.body.style.overflow;
       const originalHtmlOverflow = document.documentElement.style.overflow;
       const originalTouchAction = document.body.style.touchAction;
@@ -291,7 +280,7 @@ function PortalLayout() {
         document.body.style.touchAction = originalTouchAction;
       };
     }
-  }, [isAuthModalOpen, isNotificationOpen, isInstallModalOpen]);
+  }, [isNotificationOpen, isInstallModalOpen]);
 
   const [notificationState, setNotificationState] = useState({
     notifications: [],
@@ -368,7 +357,11 @@ function PortalLayout() {
   }, [rawFeedData.posts.length, rawFeedData.forms.length, rawFeedData.jobs.length]);
 
   const handleTabChange = (tabName) => {
-    setSearchParams({ tab: tabName });
+    if (!isAdmin && location.pathname !== '/user' && location.pathname !== '/') {
+      navigate(`/user?tab=${tabName}`);
+    } else {
+      setSearchParams({ tab: tabName });
+    }
     if (tabName === 'home' && rawFeedData.posts.length) {
       markCategorySeen('posts', rawFeedData.posts);
     } else if (tabName === 'apply' && rawFeedData.forms.length) {
@@ -393,58 +386,7 @@ function PortalLayout() {
     );
   };
 
-  const handleLogout = () => {
-    localStorage.removeItem('whatsbro_user');
-    setCurrentUser(null);
-    window.location.replace('/user');
-  };
-
-  const handleUpdateProfile = (updatedUser) => {
-    localStorage.setItem('whatsbro_user', JSON.stringify(updatedUser));
-    setCurrentUser(updatedUser);
-  };
-
-  const handleLoginSubmit = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    setAuthSuccess('');
-    setIsLoading(true);
-
-    try {
-      const cleanP = loginPhone.replace(/\D/g, '');
-      const cleanA = loginAadhar.replace(/\D/g, '');
-      const cleanE = loginEmail.trim();
-
-      if (!cleanP || cleanP.length !== 10) {
-        throw new Error('Please enter a valid 10-digit Phone number.');
-      }
-      if (!cleanA || cleanA.length !== 12) {
-        throw new Error('Please enter a valid 12-digit Aadhaar number.');
-      }
-
-      const payload = {
-        phone: cleanP,
-        aadhar: cleanA,
-        email: cleanE
-      };
-
-      const user = await loginUser(payload);
-      localStorage.setItem('whatsbro_user', JSON.stringify(user));
-      setCurrentUser(user);
-      setAuthSuccess('Logged in successfully!');
-      setTimeout(() => {
-        setIsAuthModalOpen(false);
-        setLoginPhone('');
-        setLoginAadhar('');
-        setLoginEmail('');
-        setAuthSuccess('');
-      }, 600);
-    } catch (err) {
-      setAuthError(err.message || 'Login failed. Please check your details and try again.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const handleUpdateProfile = () => {};
 
   return (
     <div className="layout-viewport-container">
@@ -454,22 +396,8 @@ function PortalLayout() {
         {!isStandaloneChat && (
           <Header
             currentUser={currentUser}
-            onLogout={handleLogout}
             onInstallApp={handleInstallApp}
-            onLoginTrigger={() => {
-              setAuthError('');
-              setAuthSuccess('');
-              setIsRegisterMode(false);
-              setIsAuthModalOpen(true);
-            }}
             isAdmin={isAdmin}
-            onLoginClick={() => {
-              setAuthError('');
-              setAuthSuccess('');
-              setIsAuthModalOpen(true);
-            }}
-            onLogoutClick={handleLogout}
-            onUpdateProfile={handleUpdateProfile}
             systemSettings={systemSettings}
             unreadNotificationCount={notificationState.unreadCounts.total}
             onOpenNotifications={() => setIsNotificationOpen(true)}
@@ -486,20 +414,23 @@ function PortalLayout() {
               <Route path="/chatbot" element={<ChatbotPage systemSettings={systemSettings} onInstallApp={handleInstallApp} />} />
               <Route path="/user/chatbot" element={<ChatbotPage systemSettings={systemSettings} onInstallApp={handleInstallApp} />} />
               <Route path="/chat" element={<Navigate to="/chatbot" replace />} />
-              <Route path="/user" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} onLoginTrigger={(prefillPhone, prefillAadhar) => { setAuthError(''); setAuthSuccess(''); setIsRegisterMode(false); if (prefillPhone) setLoginPhone(prefillPhone); if (prefillAadhar) setLoginAadhar(prefillAadhar); setIsAuthModalOpen(true); }} systemSettings={systemSettings} />} />
+              <Route path="/user" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
               <Route path="/tnkpadmin" element={<AdminPortal systemSettings={systemSettings} />} />
               <Route path="/admin/chatbot" element={<Navigate to="/tnkpadmin?tab=chatbot" replace />} />
               <Route path="/admin/og-generator" element={<OgGenerator systemSettings={systemSettings} />} />
-              <Route path="/form/:formId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/info/:infoId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/job" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
+              <Route path="/form" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/forms" element={<Navigate to="/form" replace />} />
+              <Route path="/form/:formId" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/info" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/info/:infoId" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/job" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
               <Route path="/jobs" element={<Navigate to="/job" replace />} />
-              <Route path="/job/:jobId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/post/:postId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/product/:productId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/accessories/:productId" element={<UserPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/print" element={<PrintPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} />} />
-              <Route path="/print/orders" element={<PrintPortal currentUser={currentUser} onLoginTrigger={() => setIsAuthModalOpen(true)} systemSettings={systemSettings} initialView="tracker" />} />
+              <Route path="/job/:jobId" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/post/:postId" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/product/:productId" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/accessories/:productId" element={<UserPortal currentUser={currentUser} onUpdateProfile={handleUpdateProfile} systemSettings={systemSettings} />} />
+              <Route path="/print" element={<PrintPortal currentUser={currentUser} systemSettings={systemSettings} />} />
+              <Route path="/print/orders" element={<PrintPortal currentUser={currentUser} systemSettings={systemSettings} initialView="tracker" />} />
               <Route path="/admin" element={<Navigate to="/tnkpadmin" replace />} />
               <Route path="/admin/print-orders" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
               <Route path="/admin/print" element={<Navigate to="/tnkpadmin?tab=print-orders" replace />} />
@@ -651,177 +582,6 @@ function PortalLayout() {
           isOpen={isInstallModalOpen}
           onClose={() => setIsInstallModalOpen(false)}
         />
-
-        {/* Authentication Modal */}
-        {isAuthModalOpen && (
-          <div
-            className="modal-overlay"
-            onClick={() => setIsAuthModalOpen(false)}
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: 'rgba(15, 23, 42, 0.65)',
-              backdropFilter: 'blur(6px)',
-              WebkitBackdropFilter: 'blur(6px)',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-              zIndex: 999999,
-              padding: '16px',
-              overflowY: 'auto',
-              overscrollBehavior: 'contain'
-            }}
-          >
-            <div
-              className="auth-card"
-              onClick={(e) => e.stopPropagation()}
-              style={{
-                backgroundColor: '#ffffff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '16px',
-                width: '100%',
-                maxWidth: '360px',
-                padding: '24px',
-                boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '16px',
-                position: 'relative',
-                maxHeight: '90vh',
-                overflowY: 'auto',
-                animation: 'slideUpFade 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards'
-              }}
-            >
-              {/* Close Button */}
-              <button
-                onClick={() => setIsAuthModalOpen(false)}
-                style={{
-                  position: 'absolute',
-                  top: '16px',
-                  right: '16px',
-                  background: 'transparent',
-                  border: 'none',
-                  color: '#64748b',
-                  cursor: 'pointer'
-                }}
-              >
-                <X size={20} />
-              </button>
-
-              {/* Title Header */}
-              <div style={{ textAlign: 'center', marginBottom: '8px' }}>
-                <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#1e293b', margin: 0 }}>
-                  Citizen Portal Entry
-                </h3>
-                <p style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '6px', marginBottom: 0, lineHeight: '1.4' }}>
-                  Enter your Phone Number & Aadhaar Number to access your account or create a new profile.
-                </p>
-              </div>
-
-              {/* Success / Error Alerts */}
-              {authError && (
-                <div style={{ padding: '8px 12px', backgroundColor: '#fef2f2', borderLeft: '4px solid #ef4444', borderRadius: '4px', color: '#991b1b', fontSize: '0.8rem' }}>
-                  {authError}
-                </div>
-              )}
-              {authSuccess && (
-                <div style={{ padding: '8px 12px', backgroundColor: '#f0fdf4', borderLeft: '4px solid #10b981', borderRadius: '4px', color: '#166534', fontSize: '0.8rem' }}>
-                  {authSuccess}
-                </div>
-              )}
-
-              {/* Direct Login Form (Phone + Aadhaar) */}
-              <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                {/* Phone Input */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '0.75rem', fontWeight: '600', color: '#334155' }}>Phone Number *</label>
-                  <input
-                    type="tel"
-                    placeholder="Enter 10-digit mobile number"
-                    value={loginPhone}
-                    onChange={(e) => setLoginPhone(e.target.value.replace(/\D/g, ''))}
-                    required
-                    maxLength={10}
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      backgroundColor: '#ffffff',
-                      color: '#1e293b',
-                      fontSize: '0.85rem'
-                    }}
-                  />
-                </div>
-
-                {/* Aadhaar Input */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '0.75rem', fontWeight: '600', color: '#334155' }}>Aadhaar Number *</label>
-                  <input
-                    type="text"
-                    maxLength={12}
-                    placeholder="Enter 12-digit Aadhaar number"
-                    value={loginAadhar}
-                    onChange={(e) => setLoginAadhar(e.target.value.replace(/\D/g, ''))}
-                    required
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      backgroundColor: '#ffffff',
-                      color: '#1e293b',
-                      fontSize: '0.85rem',
-                      letterSpacing: '2px',
-                      fontWeight: '600'
-                    }}
-                  />
-                </div>
-
-                {/* Email Input */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '0.75rem', fontWeight: '600', color: '#334155' }}>Email Address (For E-Receipt)</label>
-                  <input
-                    type="email"
-                    placeholder="Enter email address (e.g. name@gmail.com)"
-                    value={loginEmail}
-                    onChange={(e) => setLoginEmail(e.target.value)}
-                    style={{
-                      padding: '10px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      backgroundColor: '#ffffff',
-                      color: '#1e293b',
-                      fontSize: '0.85rem'
-                    }}
-                  />
-                  <span style={{ fontSize: '0.65rem', color: '#64748b' }}>E-Receipts for your submitted applications will be sent to this email.</span>
-                </div>
-
-                {/* Submit Button */}
-                <button
-                  type="submit"
-                  disabled={isLoading}
-                  style={{
-                    padding: '12px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    backgroundColor: '#10b981',
-                    color: '#ffffff',
-                    fontWeight: '700',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    marginTop: '8px',
-                    transition: 'background-color 0.2s'
-                  }}
-                >
-                  {isLoading ? 'Signing in...' : 'Login / Enter Portal'}
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
 
       </div>
     </div>

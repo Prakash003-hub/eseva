@@ -1,4 +1,4 @@
-const ROUTE_TYPES = new Set(['default', 'form', 'post', 'job']);
+const ROUTE_TYPES = new Set(['default', 'form', 'post', 'job', 'info']);
 const SUPPORTED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
 const stripQueryHash = (value) => String(value || '').split('?')[0].split('#')[0];
@@ -10,8 +10,8 @@ export const sanitizeOgSlug = (value) => {
     .replace(/\\/g, '/')
     .replace(/^\/+|\/+$/g, '');
 
-  cleaned = cleaned.replace(/^(form|job|post|product)\//i, '');
-  cleaned = cleaned.replace(/^(form|job|post|product)-(form|job|post|product)-/i, '$1-');
+  cleaned = cleaned.replace(/^(form|job|post|info|product)\//i, '');
+  cleaned = cleaned.replace(/^(form|job|post|info|product)-(form|job|post|info|product)-/i, '$1-');
 
   if (!cleaned || cleaned === '.' || cleaned === '..') {
     return '';
@@ -62,6 +62,7 @@ export const normalizeOgTargetPath = (input) => {
   if (!ROUTE_TYPES.has(routeType)) {
     if (routeType.startsWith('form')) routeType = 'form';
     else if (routeType.startsWith('post')) routeType = 'post';
+    else if (routeType.startsWith('info')) routeType = 'info';
     else if (routeType.startsWith('job')) routeType = 'job';
     else routeType = 'job'; // Default to job for numeric / raw IDs
   }

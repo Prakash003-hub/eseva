@@ -3,6 +3,7 @@ import defaultCoverImg from '../assets/default-cover.jpg';
 import defaultJobDetailsAd from '../config/jobDetailsAd.json';
 import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
 import defaultInfoItems from '../config/infoItems.json';
+import { generateUniqueInfoSlugs } from '../utils/jobSlugs';
 import { useSearchParams } from 'react-router-dom';
 import {
   getPosts,
@@ -17,7 +18,6 @@ import {
   uploadSubmissionDocument,
   submitInfoRequestResponse,
   deleteUserDocument,
-  loginUser,
 
   uploadFileToDrive,
   getSettings,
@@ -500,7 +500,7 @@ const MarqueeRow = ({
   );
 };
 
-export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigger }) {
+export default function UserPortal({ currentUser, onUpdateProfile }) {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Tab states: 'home' | 'apply' | 'jobs' | 'status' | 'accessories'
@@ -510,6 +510,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     const pathname = window.location.pathname || '';
     if (pathname.startsWith('/form')) return 'apply';
     if (pathname.startsWith('/job')) return 'jobs';
+    if (pathname.startsWith('/info')) return 'info';
     if (pathname.startsWith('/product') || pathname.startsWith('/accessories')) return 'accessories';
     return 'home';
   })();
@@ -533,9 +534,12 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
   const [formsLoading, setFormsLoading] = useState(false);
 
 
-  // Auto-scroll to top when tab changes
+  // Auto-scroll to top when tab changes, and auto-open status check when status tab is selected
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
+    if (activeTab === 'status') {
+      setShowStatusLookupInInfo(true);
+    }
   }, [activeTab]);
   const [error, setError] = useState('');
 
@@ -570,10 +574,8 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
   const [selectedJobDetails, setSelectedJobDetails] = useState(null);
 
   // --- INFO HUB STATES (Frontend config: infoItems.json) ---
-  const [infoItems, setInfoItems] = useState(() => defaultInfoItems || []);
+  const [infoItems, setInfoItems] = useState(() => generateUniqueInfoSlugs(defaultInfoItems || []));
   const [selectedInfoDetails, setSelectedInfoDetails] = useState(null);
-  const [infoSearchQuery, setInfoSearchQuery] = useState('');
-  const [infoActiveCategory, setInfoActiveCategory] = useState('all');
   const [showStatusLookupInInfo, setShowStatusLookupInInfo] = useState(false);
 
   // Job Details 5s Watch & 5s Auto-Close Interstitial Ad States (Frontend config: jobDetailsAd.json)
@@ -747,8 +749,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       // Refresh list
       const phoneVal = currentUser?.phone || lookupPhone;
       const dobVal = lookupDob || '';
-      const aadharVal = currentUser?.aadhar || lookupAadhar;
-      const data = await getUserStatus(phoneVal, dobVal, aadharVal);
+      const data = await getUserStatus(phoneVal, dobVal, '');
       setUserApplications(data);
     } catch (err) {
       console.error(err);
@@ -861,7 +862,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
         window.history.pushState({}, '', `/user?tab=${tabName}`);
       } catch (e) {}
     }
-    // Reset wizard & job states
+    // Reset wizard, job & info states
     if (tabName !== 'apply') {
       setSelectedForm(null);
       setWizardStep(1);
@@ -875,24 +876,30 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     if (tabName !== 'jobs') {
       setSelectedJobDetails(null);
     }
+    if (tabName !== 'info') {
+      setSelectedInfoDetails(null);
+    }
   };
 
   const setActiveTab = (tabName) => {
     handleTabChange(tabName);
   };
 
-  // Deep linking: Auto-select Form, Job, or Post from URL path or search query
+  // Deep linking: Auto-select Form, Job, Info, or Post from URL path or search query
   useEffect(() => {
     const pathname = window.location.pathname || '';
+    const lowerPath = pathname.toLowerCase();
     const parts = pathname.split('/').filter(Boolean);
+    const tabParam = searchParams.get('tab');
 
     let routeType = '';
     let routeId = '';
 
+    const rootListingSegments = new Set(['user', 'tnkpadmin', 'form', 'forms', 'job', 'jobs', 'info', 'post', 'posts', 'product', 'accessories']);
     if (parts.length >= 2) {
       routeType = parts[0].toLowerCase();
       routeId = parts.slice(1).join('/');
-    } else if (parts.length === 1 && parts[0] !== 'user' && parts[0] !== 'tnkpadmin') {
+    } else if (parts.length === 1 && !rootListingSegments.has(parts[0].toLowerCase())) {
       routeId = parts[0];
       if (routeId.startsWith('form')) routeType = 'form';
       else if (routeId.startsWith('post')) routeType = 'post';
@@ -904,34 +911,42 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     const queryFormId = searchParams.get('formId');
     const queryJobId = searchParams.get('jobId');
     const queryPostId = searchParams.get('postId');
-
-    const targetFormId = (routeType === 'form' ? routeId : '') || queryFormId;
-    const targetJobId = (routeType === 'job' ? routeId : '') || queryJobId;
     const queryInfoId = searchParams.get('infoId');
-    const targetInfoId = (routeType === 'info' ? routeId : '') || queryInfoId;
+
+    const targetFormId = (routeType === 'form' && (!tabParam || tabParam === 'apply') ? routeId : '') || queryFormId;
+    const targetJobId = (routeType === 'job' && (!tabParam || tabParam === 'jobs') ? routeId : '') || queryJobId;
+    const targetInfoId = (routeType === 'info' && (!tabParam || tabParam === 'info') ? routeId : '') || queryInfoId;
+    const targetPostId = (routeType === 'post' && (!tabParam || tabParam === 'home') ? routeId : '') || queryPostId;
+
+    if ((lowerPath === '/info') && !targetInfoId && !tabParam) {
+      if (selectedInfoDetails) setSelectedInfoDetails(null);
+    }
 
     if (targetInfoId && infoItems.length > 0) {
       const targetInfo = infoItems.find(i => 
-        String(i.id).toLowerCase() === targetInfoId.toLowerCase() ||
-        (i.slug && String(i.slug).toLowerCase() === targetInfoId.toLowerCase())
+        (i.slug && String(i.slug).toLowerCase() === targetInfoId.toLowerCase()) ||
+        String(i.id).toLowerCase() === targetInfoId.toLowerCase()
       );
       if (targetInfo && (!selectedInfoDetails || String(selectedInfoDetails.id) !== String(targetInfo.id))) {
-        if (activeTab !== 'info') setActiveTab('info');
         setSelectedInfoDetails(targetInfo);
       }
     }
-    const targetPostId = (routeType === 'post' ? routeId : '') || queryPostId;
+
+    if ((lowerPath === '/form' || lowerPath === '/forms') && !targetFormId && !tabParam) {
+      if (selectedForm) setSelectedForm(null);
+    }
 
     if (targetFormId && forms.length > 0) {
-      const targetForm = forms.find(f => String(f.id).toLowerCase() === targetFormId.toLowerCase());
-      if (targetForm && (!selectedForm || selectedForm.id !== targetForm.id)) {
-        if (activeTab !== 'apply') setActiveTab('apply');
-        selectFormToFill(targetForm);
+      const targetForm = forms.find(f =>
+        (f.slug && String(f.slug).toLowerCase() === targetFormId.toLowerCase()) ||
+        String(f.id).toLowerCase() === targetFormId.toLowerCase()
+      );
+      if (targetForm && (!selectedForm || String(selectedForm.id) !== String(targetForm.id))) {
+        selectFormToFill(targetForm, false);
       }
     }
 
-    if ((pathname === '/job' || pathname === '/jobs') && !targetJobId) {
-      if (activeTab !== 'jobs') setActiveTab('jobs');
+    if ((lowerPath === '/job' || lowerPath === '/jobs') && !targetJobId && !tabParam) {
       if (selectedJobDetails) setSelectedJobDetails(null);
     }
 
@@ -941,7 +956,6 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
         String(j.id).toLowerCase() === targetJobId.toLowerCase()
       );
       if (targetJob && (!selectedJobDetails || String(selectedJobDetails.id) !== String(targetJob.id))) {
-        if (activeTab !== 'jobs') setActiveTab('jobs');
         setSelectedJobDetails(targetJob);
       }
     }
@@ -968,9 +982,10 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     setAgreeCheckbox(false);
     setDeletedSavedDocs({});
     setDuplicateSubmissionError('');
-    if (activeTab !== 'apply') setActiveTab('apply');
     try {
-      if (window.location.pathname !== '/user') {
+      if (window.location.pathname.startsWith('/form/')) {
+        window.history.pushState({}, '', '/form');
+      } else if (window.location.pathname !== '/user' && window.location.pathname !== '/form') {
         window.history.pushState({}, '', '/user?tab=apply');
       }
     } catch (e) {}
@@ -1242,11 +1257,32 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     } catch (e) {}
   };
 
+  const handleOpenInfoDetails = (item) => {
+    setSelectedInfoDetails(item);
+    const slug = item.slug || item.id;
+    try {
+      window.history.pushState({}, '', `/info/${slug}`);
+    } catch (e) {}
+  };
+
+  const handleCloseInfoDetails = () => {
+    setSelectedInfoDetails(null);
+    try {
+      if (window.location.pathname.startsWith('/info/')) {
+        window.history.pushState({}, '', '/info');
+      } else if (window.location.pathname !== '/user' && window.location.pathname !== '/info') {
+        window.history.pushState({}, '', '/user?tab=info');
+      }
+    } catch (e) {}
+  };
+
   // Handle browser popstate and back navigation for deep links
   useEffect(() => {
     const handlePopState = () => {
       if (selectedJobDetails) {
         handleCloseJobDetails();
+      } else if (selectedInfoDetails) {
+        handleCloseInfoDetails();
       } else if (selectedForm) {
         handleCloseFormWizard();
       } else if (window.location.pathname !== '/user' && window.location.pathname !== '/') {
@@ -1257,27 +1293,35 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [selectedJobDetails, selectedForm]);
+  }, [selectedJobDetails, selectedInfoDetails, selectedForm]);
 
   // Dynamic Document Title and Description Updater
   useEffect(() => {
     const formIdParam = searchParams.get('formId');
     const postIdParam = searchParams.get('postId');
-    const productIdParam = searchParams.get('productId');
-
+    const infoIdParam = searchParams.get('infoId');
 
     let currentTitle = 'Subi e sevai - Portal';
     let currentDesc = 'Apply for online services, check products, and stay updated.';
 
-    const formOgRecord = formIdParam
-      ? (ogMetadata?.routes?.[`form/${formIdParam}`] || ogMetadata?.custom?.[formIdParam])
+    const activeFormKey = selectedForm ? (selectedForm.slug || selectedForm.id) : formIdParam;
+    const formOgRecord = activeFormKey
+      ? (ogMetadata?.routes?.[`form/${activeFormKey}`] || ogMetadata?.routes?.[`form/${selectedForm?.id}`] || ogMetadata?.custom?.[activeFormKey])
       : null;
+
+    const activeInfoKey = selectedInfoDetails ? (selectedInfoDetails.slug || selectedInfoDetails.id) : infoIdParam;
+    const infoOgRecord = activeInfoKey
+      ? (ogMetadata?.routes?.[`info/${activeInfoKey}`] || ogMetadata?.routes?.[`info/${selectedInfoDetails?.id}`] || ogMetadata?.custom?.[activeInfoKey])
+      : null;
+
     const postOgRecord = postIdParam
       ? (ogMetadata?.routes?.[`post/${postIdParam}`] || ogMetadata?.custom?.[postIdParam])
       : null;
 
-    if (formIdParam) {
-      const targetForm = forms.find(f => String(f.id) === String(formIdParam));
+    if (selectedForm || formIdParam) {
+      const targetForm = selectedForm || forms.find(f =>
+        (f.slug && String(f.slug) === String(formIdParam)) || String(f.id) === String(formIdParam)
+      );
       if (targetForm) {
         currentTitle = targetForm.title;
         currentDesc = targetForm.description || currentDesc;
@@ -1288,6 +1332,16 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       if (formOgRecord?.description) {
         currentDesc = formOgRecord.description;
       }
+    } else if (selectedInfoDetails || infoIdParam) {
+      const targetInfo = selectedInfoDetails || infoItems.find(i =>
+        (i.slug && String(i.slug) === String(infoIdParam)) || String(i.id) === String(infoIdParam)
+      );
+      if (targetInfo) {
+        currentTitle = `${targetInfo.title} | Subi e-Sevai`;
+        currentDesc = targetInfo.subtitle || targetInfo.description || currentDesc;
+      }
+      if (infoOgRecord?.title) currentTitle = infoOgRecord.title;
+      if (infoOgRecord?.description) currentDesc = infoOgRecord.description;
     } else if (postIdParam) {
       const targetPost = posts.find(p => String(p.id) === String(postIdParam));
       if (targetPost) {
@@ -1303,7 +1357,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     } else if (selectedJobDetails) {
       currentTitle = `${selectedJobDetails.title} - Job Alert | Subi e-Sevai`;
       currentDesc = selectedJobDetails.description || currentDesc;
-      const jobOgRecord = ogMetadata?.routes?.[[`job/${selectedJobDetails.slug || selectedJobDetails.id}`]] ||
+      const jobOgRecord = ogMetadata?.routes?.[`job/${selectedJobDetails.slug || selectedJobDetails.id}`] ||
                           ogMetadata?.custom?.[selectedJobDetails.slug || selectedJobDetails.id];
       if (jobOgRecord?.title) currentTitle = jobOgRecord.title;
       if (jobOgRecord?.description) currentDesc = jobOgRecord.description;
@@ -1324,16 +1378,33 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     // Determine OG Image
     let currentImg = '/income_og_preview.jpg';
 
-    if (formIdParam) {
+    if (selectedForm || formIdParam) {
+      const targetForm = selectedForm || forms.find(f =>
+        (f.slug && String(f.slug) === String(formIdParam)) || String(f.id) === String(formIdParam)
+      );
       if (formOgRecord?.image) {
         currentImg = formOgRecord.image;
+      } else if (targetForm && targetForm.img_url) {
+        currentImg = getImageUrl(targetForm.img_url);
       } else {
-        const targetForm = forms.find(f => String(f.id) === String(formIdParam));
-        if (targetForm && targetForm.img_url) {
-          currentImg = getImageUrl(targetForm.img_url);
-        } else {
-          currentImg = '/form_og_preview.jpg';
-        }
+        currentImg = '/form_og_preview.jpg';
+      }
+    } else if (selectedInfoDetails || infoIdParam) {
+      const targetInfo = selectedInfoDetails || infoItems.find(i =>
+        (i.slug && String(i.slug) === String(infoIdParam)) || String(i.id) === String(infoIdParam)
+      );
+      if (infoOgRecord?.image) {
+        currentImg = infoOgRecord.image;
+      } else if (targetInfo && targetInfo.img_url) {
+        currentImg = getImageUrl(targetInfo.img_url);
+      }
+    } else if (selectedJobDetails) {
+      const jobOgRecord = ogMetadata?.routes?.[`job/${selectedJobDetails.slug || selectedJobDetails.id}`] ||
+                          ogMetadata?.custom?.[selectedJobDetails.slug || selectedJobDetails.id];
+      if (jobOgRecord?.image) {
+        currentImg = jobOgRecord.image;
+      } else if (selectedJobDetails.img_url) {
+        currentImg = getImageUrl(selectedJobDetails.img_url);
       }
     } else if (postIdParam) {
       if (postOgRecord?.image) {
@@ -1376,7 +1447,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       document.head.appendChild(metaTwitterImg);
     }
     metaTwitterImg.setAttribute('content', absoluteImgUrl);
-  }, [searchParams, activeTab, forms, posts, ogMetadata]);
+  }, [searchParams, activeTab, forms, posts, infoItems, selectedForm, selectedInfoDetails, selectedJobDetails, ogMetadata]);
 
   // WhatsApp share utility
   const handleWhatsAppShare = (title, text, url) => {
@@ -1509,25 +1580,12 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     }
   }, [initialCategory]);
 
-  // Load User profile data into form when entering step 2
+  // Load User profile data into form when entering step 2 (no forced E-Sevai CAN or login conditions)
   useEffect(() => {
     if (selectedForm && wizardStep === 2) {
       const initialFields = {};
-      let fieldsConfig = safeJsonParse(selectedForm.required_fields, []);
+      const fieldsConfig = safeJsonParse(selectedForm.required_fields, []);
 
-      const isCase2 = currentUser && !!(currentUser.district || currentUser.religion || currentUser.state || currentUser.father_name);
-
-      if (selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai' && !isCase2) {
-        const canFields = [
-          'aadhar', 'phone', 'name', 'name_tamil', 'gender', 'marital_status', 'dob',
-          'father_name', 'mother_name', 'father_name_tamil', 'mother_name_tamil',
-          'religion', 'community', 'state', 'district', 'taluk', 'revenue_village',
-          'street_name', 'door_no', 'pincode', 'address'
-        ];
-        fieldsConfig = Array.from(new Set([...canFields, ...fieldsConfig]));
-      }
-
-      // If user is logged in, prefill standard fields from profile
       if (currentUser) {
         fieldsConfig.forEach(fieldId => {
           if (fieldId === 'marital_status') {
@@ -1536,45 +1594,6 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
             initialFields[fieldId] = currentUser[fieldId] || '';
           }
         });
-      }
-
-      // Prefill custom fields from user profile custom_fields
-      if (currentUser && currentUser.custom_fields) {
-        try {
-          const parsedCustom = typeof currentUser.custom_fields === 'string'
-            ? JSON.parse(currentUser.custom_fields)
-            : currentUser.custom_fields;
-
-          if (parsedCustom && typeof parsedCustom === 'object') {
-            const customFields = safeJsonParse(selectedForm.fields, []);
-            customFields.forEach(f => {
-              if (f.type === 'repeated') {
-                // Prefill count
-                if (parsedCustom[f.id] !== undefined) {
-                  initialFields[f.id] = parsedCustom[f.id];
-                } else if (parsedCustom[f.label] !== undefined) {
-                  initialFields[f.id] = parsedCustom[f.label];
-                }
-                // Prefill members
-                const count = parseInt(initialFields[f.id] || parsedCustom[f.id] || parsedCustom[f.label]) || 0;
-                for (let i = 1; i <= count; i++) {
-                  (f.subFields || []).forEach(sub => {
-                    const subFieldKey = `${f.id}_member_${i}_${sub.id}`;
-                    if (parsedCustom[subFieldKey] !== undefined) {
-                      initialFields[subFieldKey] = parsedCustom[subFieldKey];
-                    }
-                  });
-                }
-              } else {
-                if (parsedCustom[f.label] !== undefined) {
-                  initialFields[f.id] = parsedCustom[f.label];
-                }
-              }
-            });
-          }
-        } catch (e) {
-          console.error("Error parsing profile custom fields for autofill:", e);
-        }
       }
 
       setFormData(prev => ({ ...initialFields, ...prev }));
@@ -1609,96 +1628,25 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     };
   };
 
-  const selectFormToFill = async (form) => {
+  const selectFormToFill = async (form, updateUrl = true) => {
     setActiveSubmissionId(null);
-    if (form.coming_soon === true || String(form.coming_soon).toLowerCase() === 'true') {
-      setSelectedForm(form);
-      setWizardStep(1);
-      setFormData(getInitialFormData());
-      setUploadedFiles({});
-      setAgreeCheckbox(false);
-      setDeletedSavedDocs({});
-      setDuplicateSubmissionError('');
-      return;
-    }
-
-    let foundDraft = null;
-    if (currentUser && currentUser.aadhar) {
-      setLoading(true);
-      try {
-        const userSubs = await getUserStatus(currentUser.phone, '', currentUser.aadhar);
-        if (Array.isArray(userSubs)) {
-          const finalSub = userSubs.find(s => s.form_id === form.id && s.payment_status !== 'draft');
-          if (finalSub) {
-            alert(`You have already submitted an application for "${form.title}" (Status: ${(finalSub.payment_status || 'submitted').toUpperCase()}). Duplicate final submissions for the same service are not permitted.`);
-            setLoading(false);
-            return;
-          }
-
-          foundDraft = userSubs.find(s => s.form_id === form.id && s.payment_status === 'draft');
-        }
-      } catch (err) {
-        console.error("Error checking pre-existing application:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    const prefilledData = getInitialFormData();
-    if (foundDraft) {
-      setActiveSubmissionId(foundDraft.id);
-      if (foundDraft.responses) {
-        const draftResp = typeof foundDraft.responses === 'string' ? safeJsonParse(foundDraft.responses, {}) : foundDraft.responses;
-        const reqFieldsKeys = safeJsonParse(form.required_fields, []);
-        const customFields = safeJsonParse(form.fields, []);
-
-        reqFieldsKeys.forEach(fieldId => {
-          const label = STANDARD_FIELDS[fieldId]?.label || fieldId;
-          if (draftResp[label]) prefilledData[fieldId] = draftResp[label];
-        });
-        customFields.forEach(f => {
-          if (draftResp[f.label]) prefilledData[f.id] = draftResp[f.label];
-        });
-      }
-    }
-
     setSelectedForm(form);
     setWizardStep(1);
-    setFormData(prefilledData);
+    setFormData(getInitialFormData());
     setUploadedFiles({});
     setAgreeCheckbox(false);
     setDeletedSavedDocs({});
     setDuplicateSubmissionError('');
+    if (updateUrl && form) {
+      const slug = form.slug || form.id;
+      try {
+        window.history.pushState({}, '', `/form/${slug}`);
+      } catch (e) {}
+    }
   };
 
   const handleFieldChange = (fieldId, val) => {
     setFormData(prev => ({ ...prev, [fieldId]: val }));
-
-    // Early duplicate check when Aadhaar is entered (12 digits)
-    if (fieldId === 'aadhar' && val && val.match(/^\d{12}$/) && selectedForm) {
-      checkDuplicateSubmission(val);
-    } else if (fieldId === 'aadhar' && (!val || !val.match(/^\d{12}$/))) {
-      setDuplicateSubmissionError('');
-    }
-  };
-
-  const checkDuplicateSubmission = async (aadharValue) => {
-    setCheckingDuplicate(true);
-    try {
-      const targetPhone = formData.phone || currentUser?.phone || '';
-      const targetDob = '';
-      const userSubs = await getUserStatus(targetPhone, targetDob, aadharValue);
-      if (Array.isArray(userSubs) && userSubs.some(s => s.form_id === selectedForm.id && s.payment_status !== 'draft')) {
-        setDuplicateSubmissionError(`You have already applied for "${selectedForm.title}". You cannot apply more than once. You are already applicable for this certificate.`);
-      } else {
-        setDuplicateSubmissionError('');
-      }
-    } catch (err) {
-      console.error('Error checking duplicate submission:', err);
-      setDuplicateSubmissionError('');
-    } finally {
-      setCheckingDuplicate(false);
-    }
   };
 
   // --- WIZARD STEPS PROGRESSION ---
@@ -1706,7 +1654,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
   const saveStepDraft = async (form, currentFormData, stepNum) => {
     if (!form) return;
     try {
-      const reqFieldsKeys = safeJsonParse(form.required_fields, []);
+      const reqFieldsKeys = Array.from(new Set([...safeJsonParse(form.required_fields, []), 'phone', 'dob']));
       const customFields = safeJsonParse(form.fields, []);
       const responsesPack = {};
 
@@ -1757,46 +1705,22 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     }
   };
 
-  // Proceed from Step 1 (Instructions) to Step 2 (Form details)
+  // Proceed from Step 1 (Instructions) to Step 2 (Form details) — no login condition
   const handleProceedToForm = () => {
-    if (!currentUser) {
-      if (onLoginTrigger) {
-        onLoginTrigger();
-      } else {
-        alert("Please login with your Phone Number & Aadhaar Number to proceed.");
-      }
-    } else {
-      setWizardStep(2);
-    }
+    setWizardStep(2);
   };
 
   // Proceed from Step 2 (Form details) to Step 3 (Preview)
   const handleValidateForm = async (e) => {
     e.preventDefault();
 
-    // Block if duplicate submission detected
-    if (duplicateSubmissionError) {
-      alert(duplicateSubmissionError);
-      return;
-    }
-
-    // Check validation of standard required fields
-    let reqFields = safeJsonParse(selectedForm.required_fields, []);
-    const isCase2 = currentUser && !!(currentUser.district || currentUser.religion || currentUser.state || currentUser.father_name);
-
-    if (selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai' && !isCase2) {
-      const canFields = [
-        'aadhar', 'phone', 'name', 'name_tamil', 'gender', 'marital_status', 'dob',
-        'father_name', 'mother_name', 'father_name_tamil', 'mother_name_tamil',
-        'religion', 'community', 'state', 'district', 'taluk', 'revenue_village',
-        'street_name', 'door_no', 'pincode', 'address'
-      ];
-      reqFields = Array.from(new Set([...canFields, ...reqFields]));
-    }
+    // Check validation of standard required fields configured for this form (+ ensure phone & dob)
+    const rawReqFields = safeJsonParse(selectedForm.required_fields, []);
+    const reqFields = Array.from(new Set([...rawReqFields, 'phone', 'dob']));
     const missing = [];
 
     reqFields.forEach(fieldId => {
-      const isFieldRequired = STANDARD_FIELDS[fieldId]?.required || (selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai');
+      const isFieldRequired = Boolean(STANDARD_FIELDS[fieldId]?.required);
       if (isFieldRequired && !formData[fieldId]) {
         missing.push(STANDARD_FIELDS[fieldId]?.label || fieldId);
       }
@@ -1815,7 +1739,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       return;
     }
 
-    // Phone / Aadhaar validation checks
+    // Phone / Aadhaar format validation checks
     if (formData.phone && !formData.phone.match(/^\d{10}$/)) {
       alert('Please enter a valid 10-digit Phone Number');
       return;
@@ -1827,66 +1751,8 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
 
     setLoading(true);
     try {
-      if (!currentUser) {
-        // User not registered: automatically register them on the fly
-        const regPayload = {
-          name: formData.name || 'User Profile',
-          name_tamil: formData.name_tamil || undefined,
-          email: guestEmail || formData.email || undefined,
-          dob: formData.dob || '',
-          phone: formData.phone || '',
-          aadhar: formData.aadhar || undefined,
-          gender: formData.gender || undefined,
-          marital_status: formData.marital_status || undefined,
-          father_name: formData.father_name || undefined,
-          father_name_tamil: formData.father_name_tamil || undefined,
-          mother_name: formData.mother_name || undefined,
-          mother_name_tamil: formData.mother_name_tamil || undefined,
-          community: formData.community || undefined,
-          address: formData.address || undefined,
-          religion: formData.religion || undefined,
-          state: formData.state || undefined,
-          district: formData.district || undefined,
-          taluk: formData.taluk || undefined,
-          revenue_village: formData.revenue_village || undefined,
-          street_name: formData.street_name || undefined,
-          door_no: formData.door_no || undefined,
-          pincode: formData.pincode || undefined
-        };
-
-        const registeredUser = await registerUser(regPayload);
-        onUpdateProfile(registeredUser);
-        alert('Welcome! We have registered your details in Subi e sevai so you can pre-fill forms easily in the future.');
-      } else {
-        // User is logged in: update profile with any inline corrections
-        const updatePayload = {
-          name: formData.name,
-          name_tamil: formData.name_tamil || undefined,
-          dob: formData.dob || '',
-          phone: formData.phone || '',
-          aadhar: formData.aadhar || undefined,
-          gender: formData.gender || undefined,
-          marital_status: formData.marital_status || undefined,
-          father_name: formData.father_name || undefined,
-          father_name_tamil: formData.father_name_tamil || undefined,
-          mother_name: formData.mother_name || undefined,
-          mother_name_tamil: formData.mother_name_tamil || undefined,
-          community: formData.community || undefined,
-          address: formData.address || undefined,
-          religion: formData.religion || undefined,
-          state: formData.state || undefined,
-          district: formData.district || undefined,
-          taluk: formData.taluk || undefined,
-          revenue_village: formData.revenue_village || undefined,
-          street_name: formData.street_name || undefined,
-          door_no: formData.door_no || undefined,
-          pincode: formData.pincode || undefined
-        };
-        const updated = await updateUserProfile(currentUser.id, updatePayload);
-        onUpdateProfile(updated);
-      }
       saveStepDraft(selectedForm, formData, 2);
-      setWizardStep(3); // Proceed to Step 3 (Preview)
+      setWizardStep(3); // Proceed directly to Step 3 (Preview)
     } catch (err) {
       console.error(err);
       alert(err.message || 'Verification failed. Please try again.');
@@ -2291,29 +2157,13 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
     const requiredDocsList = normalizeRequiredDocs(rawRequiredDocs).map(d => d.id);
     const customDocsList = normalizeCustomDocs(rawCustomDocs).map(d => d.label);
 
-    // Document upload is optional. Skip allowed.
-
     setLoading(true);
-    setUploadProgress('Checking application status...');
+    setUploadProgress('Storing application data...');
 
     try {
-      // Check if already applied (Form ID + User Aadhar check)
-      const targetAadhar = formData.aadhar || currentUser?.aadhar || '';
-      const targetPhone = formData.phone || currentUser?.phone || '';
-      const targetDob = '';
-
-      if (targetAadhar) {
-        const userSubs = await getUserStatus(targetPhone, targetDob, targetAadhar);
-        if (Array.isArray(userSubs) && userSubs.some(s => s.form_id === selectedForm.id && s.payment_status !== 'draft')) {
-          alert(`You have already applied for this service (${selectedForm.title})! Multiple applications are not permitted.`);
-          setLoading(false);
-          return;
-        }
-      }
-
-      setUploadProgress('Storing application data...');
       // 1. Package response answers (split standard fields and custom fields)
-      const reqFieldsKeys = safeJsonParse(selectedForm.required_fields, []);
+      const rawReqFieldsKeys = safeJsonParse(selectedForm.required_fields, []);
+      const reqFieldsKeys = Array.from(new Set([...rawReqFieldsKeys, 'phone', 'dob']));
       const customFields = safeJsonParse(selectedForm.fields, []);
       const responsesPack = {};
 
@@ -2338,27 +2188,13 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
         }
       });
 
-      // 2. Prepare documents payload using uploadedUrls and currentUser saved docs
+      // 2. Prepare documents payload using uploadedUrls
       const docReferencesPack = {};
       requiredDocsList.forEach(docKey => {
-        if (deletedSavedDocs[docKey]) return; // Skip if deleted/replaced!
-
-        const hasSavedUrl1 = currentUser && currentUser[`${docKey}_url_1` || ''];
-        const hasSavedUrl2 = currentUser && currentUser[`${docKey}_url_2` || ''];
-        const isPhotoSavedUrl = docKey === 'photo' && currentUser && currentUser.photo_url;
-        const isSignatureSavedUrl = docKey === 'signature' && currentUser && currentUser.signature_url_1;
-
+        if (deletedSavedDocs[docKey]) return;
         const freshlyUploaded = uploadedUrls[docKey];
-
         if (freshlyUploaded) {
           docReferencesPack[docKey] = [freshlyUploaded.url1, freshlyUploaded.url2, freshlyUploaded.url3].filter(Boolean);
-        } else if (isPhotoSavedUrl) {
-          docReferencesPack['photo'] = [currentUser.photo_url];
-        } else if (isSignatureSavedUrl) {
-          docReferencesPack['signature'] = [currentUser.signature_url_1];
-        } else if (hasSavedUrl1) {
-          docReferencesPack[docKey] = [hasSavedUrl1];
-          if (hasSavedUrl2) docReferencesPack[docKey].push(hasSavedUrl2);
         }
       });
 
@@ -2370,12 +2206,12 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       });
 
       // 3. Create Submission record in Backend, including uploadedDocs and email
-      const targetEmail = formData.email || currentUser?.email || '';
+      const targetEmail = formData.email || '';
       const submission = await submitFormResponse(
         selectedForm.id,
-        formData.phone || currentUser?.phone || '',
-        formData.dob || currentUser?.dob || '',
-        formData.aadhar || currentUser?.aadhar || '',
+        formData.phone || '',
+        formData.dob || '',
+        formData.aadhar || '',
         responsesPack,
         "submitted",
         docReferencesPack,
@@ -2386,119 +2222,6 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       setSubmissionResult(submission);
       setLastResponsesPack(responsesPack);
       setLastDocReferencesPack(docReferencesPack);
-
-      // Save filled custom fields to user profile for future auto-filling
-      if (currentUser) {
-        let currentCustom = {};
-        if (currentUser.custom_fields) {
-          try {
-            currentCustom = typeof currentUser.custom_fields === 'string'
-              ? JSON.parse(currentUser.custom_fields)
-              : currentUser.custom_fields;
-          } catch (e) {
-            console.error("Error parsing user custom fields:", e);
-          }
-        }
-
-        // Merge custom field responses from this submission
-        const customFields = safeJsonParse(selectedForm.fields, []);
-        customFields.forEach(f => {
-          if (f.type === 'repeated') {
-            currentCustom[f.id] = formData[f.id]; // Save the count
-            currentCustom[f.label] = formData[f.id]; // Also save with label as fallback
-            const count = parseInt(formData[f.id]) || 0;
-            for (let i = 1; i <= count; i++) {
-              (f.subFields || []).forEach(sub => {
-                const subFieldKey = `${f.id}_member_${i}_${sub.id}`;
-                if (formData[subFieldKey] !== undefined) {
-                  currentCustom[subFieldKey] = formData[subFieldKey];
-                }
-              });
-            }
-          } else {
-            if (formData[f.id] !== undefined) {
-              currentCustom[f.label] = formData[f.id];
-            }
-          }
-        });
-
-        // Save back to user profile (both standard fields and custom fields)
-        const userProfilePayload = {
-          name: formData.name || formData.applicant_name || (currentUser ? currentUser.name : ''),
-          name_tamil: formData.name_tamil || (currentUser ? currentUser.name_tamil : ''),
-          father_name: formData.father_name || (currentUser ? currentUser.father_name : ''),
-          father_name_tamil: formData.father_name_tamil || (currentUser ? currentUser.father_name_tamil : ''),
-          mother_name: formData.mother_name || (currentUser ? currentUser.mother_name : ''),
-          mother_name_tamil: formData.mother_name_tamil || (currentUser ? currentUser.mother_name_tamil : ''),
-          dob: formData.dob || (currentUser ? currentUser.dob : ''),
-          gender: formData.gender || (currentUser ? currentUser.gender : ''),
-          marital_status: formData.marital_status || (currentUser ? currentUser.marital_status : ''),
-          community: formData.community || (currentUser ? currentUser.community : ''),
-          religion: formData.religion || (currentUser ? currentUser.religion : ''),
-          address: formData.address || (currentUser ? currentUser.address : ''),
-          state: formData.state || (currentUser ? currentUser.state : 'Tamil Nadu'),
-          district: formData.district || (currentUser ? currentUser.district : ''),
-          taluk: formData.taluk || (currentUser ? currentUser.taluk : ''),
-          revenue_village: formData.revenue_village || (currentUser ? currentUser.revenue_village : ''),
-          street_name: formData.street_name || (currentUser ? currentUser.street_name : ''),
-          door_no: formData.door_no || (currentUser ? currentUser.door_no : ''),
-          pincode: formData.pincode || (currentUser ? currentUser.pincode : ''),
-          email: formData.email || (currentUser ? currentUser.email : ''),
-          phone: targetPhone,
-          aadhar: targetAadhar,
-          custom_fields: JSON.stringify(currentCustom)
-        };
-
-        const cleanProfileUpdates = {};
-        Object.keys(userProfilePayload).forEach(k => {
-          if (userProfilePayload[k]) cleanProfileUpdates[k] = userProfilePayload[k];
-        });
-
-        try {
-          const updatedUser = await updateUserProfile(currentUser.id, cleanProfileUpdates).catch(() => null);
-          if (updatedUser) {
-            onUpdateProfile(updatedUser);
-          }
-        } catch (err) {
-          console.error("Failed to sync profile to database:", err);
-        }
-      } else {
-        // Auto-create/sync user profile dataset if applying as guest
-        const guestProfilePayload = {
-          name: formData.name || formData.applicant_name || '',
-          name_tamil: formData.name_tamil || '',
-          father_name: formData.father_name || '',
-          mother_name: formData.mother_name || '',
-          dob: formData.dob || '',
-          gender: formData.gender || '',
-          marital_status: formData.marital_status || '',
-          community: formData.community || '',
-          address: formData.address || '',
-          district: formData.district || '',
-          taluk: formData.taluk || '',
-          pincode: formData.pincode || '',
-          email: formData.email || '',
-          phone: targetPhone,
-          aadhar: targetAadhar
-        };
-        const cleanGuestUpdates = {};
-        Object.keys(guestProfilePayload).forEach(k => {
-          if (guestProfilePayload[k]) cleanGuestUpdates[k] = guestProfilePayload[k];
-        });
-
-        if (cleanGuestUpdates.phone && cleanGuestUpdates.aadhar) {
-          try {
-            const newUser = await registerUser(cleanGuestUpdates).catch(() => null);
-            if (newUser) {
-              onUpdateProfile(newUser);
-            }
-          } catch (e) {
-            console.error("Failed to auto-register guest user profile on submission:", e);
-          }
-        }
-      }
-
-
 
       setUploadProgress('');
       setWizardStep(5); // Final Step: Get Receipt
@@ -2515,28 +2238,16 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
 
   const handleUnderstandClick = async () => {
     setShowPendingSuccessPopup(false);
-    const targetPhone = submissionResult?.phone || formData?.phone || currentUser?.phone || '';
-    const targetAadhar = submissionResult?.aadhar || formData?.aadhar || currentUser?.aadhar || '';
+    const targetPhone = (submissionResult?.phone || formData?.phone || '').trim();
+    const targetDob = (submissionResult?.dob || formData?.dob || '').trim();
 
-    if (targetPhone) {
+    if (targetPhone && targetDob) {
       setLookupType('phone');
       setLookupPhone(targetPhone);
+      setLookupDob(targetDob);
       try {
         setSearchingStatus(true);
-        const data = await getUserStatus(targetPhone, '', '');
-        setUserApplications(data || []);
-        setHasSearchedStatus(true);
-      } catch (err) {
-        console.error('Failed to auto fetch status on transition:', err);
-      } finally {
-        setSearchingStatus(false);
-      }
-    } else if (targetAadhar) {
-      setLookupType('aadhar');
-      setLookupAadhar(targetAadhar);
-      try {
-        setSearchingStatus(true);
-        const data = await getUserStatus('', '', targetAadhar);
+        const data = await getUserStatus(targetPhone, targetDob, '');
         setUserApplications(data || []);
         setHasSearchedStatus(true);
       } catch (err) {
@@ -2545,38 +2256,42 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
         setSearchingStatus(false);
       }
     }
+    setShowStatusLookupInInfo(true);
     setActiveTab('status');
   };
 
 
 
-  // --- LOOKUP & SCREENSHOT PROOF ---
+  // --- LOOKUP & SCREENSHOT PROOF (Only Phone No + Date of Birth) ---
   const handleStatusLookup = async (e) => {
     e.preventDefault();
-    const phoneVal = lookupType === 'phone' ? lookupPhone.trim() : '';
-    const aadharVal = lookupType === 'aadhar' ? lookupAadhar.trim() : '';
+    const phoneVal = lookupPhone.replace(/\D/g, '').slice(-10);
     const dobVal = lookupDob.trim();
 
-    if (lookupType === 'phone' && !phoneVal) {
-      alert('Please enter your Phone number.');
+    if (!phoneVal || phoneVal.length !== 10) {
+      alert('Please enter a valid 10-digit Phone Number.');
       return;
     }
-    if (lookupType === 'aadhar' && !aadharVal) {
-      alert('Please enter your Aadhaar number.');
+    if (!dobVal) {
+      alert('Please select your Date of Birth.');
       return;
     }
 
     setSearchingStatus(true);
     try {
-      console.log('[Fetch] Manual status lookup initiated:', { phone: phoneVal, dob: dobVal, aadhar: aadharVal });
-      const data = await getUserStatus(phoneVal, dobVal, aadharVal);
-      console.log('[Fetch] Manual status lookup received', data?.length, 'applications');
-      setUserApplications(data);
+      console.log('[Fetch] Status lookup initiated (Phone + DOB):', { phone: phoneVal, dob: dobVal });
+      const data = await getUserStatus(phoneVal, dobVal, '');
+      const cleanDob = dobVal.split('T')[0];
+      const matched = (Array.isArray(data) ? data : []).filter(s => {
+        const sPhone = (s.phone || '').toString().replace(/\D/g, '').slice(-10);
+        const sDob = (s.dob || '').toString().split('T')[0].trim();
+        return sPhone === phoneVal && sDob === cleanDob;
+      });
+      setUserApplications(matched);
       setHasSearchedStatus(true);
-      console.log('[State] userApplications updated with', data?.length, 'records from manual lookup');
     } catch (err) {
-      console.error('[Fetch] Manual status lookup error:', err);
-      alert(err.message || 'No submissions found with these credentials.');
+      console.error('[Fetch] Status lookup error:', err);
+      alert(err.message || 'No submissions found with this Phone Number & Date of Birth.');
     } finally {
       setSearchingStatus(false);
     }
@@ -2603,11 +2318,10 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
       });
 
       // Refresh status applications list
-      const phoneVal = currentUser?.phone || formData.phone || lookupPhone;
-      const dobVal = lookupDob || '';
-      const aadharVal = currentUser?.aadhar || formData.aadhar || lookupAadhar;
-      if (phoneVal || aadharVal) {
-        const data = await getUserStatus(phoneVal, dobVal, aadharVal);
+      const phoneVal = (formData.phone || lookupPhone || '').replace(/\D/g, '').slice(-10);
+      const dobVal = (formData.dob || lookupDob || '').trim();
+      if (phoneVal && dobVal) {
+        const data = await getUserStatus(phoneVal, dobVal, '');
         setUserApplications(data);
       }
     } catch (err) {
@@ -3310,7 +3024,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                                     {(!isUpcoming || isManualComingSoon) && (
                                       <button
                                         type="button"
-                                        onClick={() => handleWhatsAppShare(form.title, `Apply for ${form.title} easily through our E-Sevai portal.`, `/form/${form.id}`)}
+                                        onClick={() => handleWhatsAppShare(form.title, `Apply for ${form.title} easily through our E-Sevai portal.`, `/form/${form.slug || form.id}`)}
                                         className="premium-btn premium-btn-primary"
                                         style={{ width: '42px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                                         title="Share on WhatsApp"
@@ -3467,107 +3181,18 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                 {/* STEP 2: FILL OR VERIFY DATA */}
                 {wizardStep === 2 && (
                   <form onSubmit={handleValidateForm} style={{ padding: '0 16px' }}>
-                    {/* Non Logged-in Alert */}
-                    {!currentUser && (
-                      selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai' ? (
-                        <div className="premium-card" style={{ borderLeft: '4px solid #ef4444', backgroundColor: '#fef2f2', color: '#991b1b', margin: '0 0 16px 0', padding: '12px' }}>
-                          <h4 style={{ fontSize: '0.85rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', margin: '0 0 4px 0' }}>
-                            <ShieldAlert size={16} /> E-Sevai CAN Registration Required
-                          </h4>
-                          <p style={{ fontSize: '0.75rem', margin: 0 }}>
-                            Guest User: E-Sevai services require a Citizen Access Number (CAN) profile. <strong>We will automatically register your account and store your CAN Details</strong> on submission!
-                            <br />
-                            <span onClick={onLoginTrigger} style={{ textDecoration: 'underline', cursor: 'pointer', fontWeight: 'bold' }}>Click here to Login</span> if you already have a profile.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="premium-card" style={{ borderLeft: '4px solid #ef4444', backgroundColor: '#fef2f2', color: '#991b1b', margin: '0 0 16px 0', padding: '12px' }}>
-                          <h4 style={{ fontSize: '0.85rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', margin: '0 0 4px 0' }}>
-                            <ShieldAlert size={16} /> Guest Application Notice
-                          </h4>
-                          <p style={{ fontSize: '0.75rem', margin: 0 }}>
-                            You are currently filling this form as a Guest. <strong>We will automatically register your account on submission</strong> using your DOB and Phone, saving these values so they pre-fill next time!
-                            <br />
-                            <span onClick={onLoginTrigger} style={{ textDecoration: 'underline', cursor: 'pointer', fontWeight: 'bold' }}>Click here to Login</span> if you already have a profile.
-                          </p>
-                        </div>
-                      )
-                    )}
-
-                    {currentUser && (
-                      selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai' ? (
-                        !(currentUser.district || currentUser.religion || currentUser.state || currentUser.father_name) ? (
-                          /* Case 1: First-time user / Incomplete CAN Details */
-                          <div className="premium-card" style={{ borderLeft: '4px solid #f59e0b', backgroundColor: '#fffbeb', color: '#78350f', margin: '0 0 16px 0', padding: '12px' }}>
-                            <h4 style={{ fontSize: '0.85rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', margin: '0 0 4px 0' }}>
-                              <AlertCircle size={16} /> First-time E-Sevai Citizen Registration (Case 1)
-                            </h4>
-                            <p style={{ fontSize: '0.75rem', margin: 0 }}>
-                              Welcome, <strong>{currentUser.name}</strong>! We could not find any pre-existing CAN Details for your account. Please fill in the complete CAN citizen registration form below; <strong>these values will be securely stored as your default profile data</strong> for all future applications!
-                            </p>
-                          </div>
-                        ) : (
-                          /* Case 2: Existing User with stored CAN Details */
-                          <div className="premium-card" style={{ borderLeft: '4px solid #10b981', backgroundColor: '#f0fdf4', color: '#065f46', margin: '0 0 16px 0', padding: '12px' }}>
-                            <h4 style={{ fontSize: '0.85rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px', margin: '0 0 4px 0' }}>
-                              <CheckCircle size={16} style={{ color: '#10b981' }} /> Stored CAN Profile Loaded (Case 2)
-                            </h4>
-                            <p style={{ fontSize: '0.75rem', margin: 0 }}>
-                              Hello, <strong>{currentUser.name}</strong>! Your stored E-Sevai CAN Profile pre-data has been successfully loaded. If any details have changed, <strong>you can directly correct them below</strong> and we will synchronize them back to your stored profile instantly.
-                            </p>
-                          </div>
-                        )
-                      ) : (
-                        <div className="premium-card" style={{ borderLeft: '4px solid #10b981', backgroundColor: '#f0fdf4', color: '#065f46', margin: '0 0 16px 0', padding: '10px 14px' }}>
-                          <p style={{ fontSize: '0.75rem', fontWeight: '500', margin: 0 }}>
-                            Logged In: <strong>{currentUser.name}</strong>. Stored profile values have been prefilled. <strong>Any corrections you make below will automatically update your stored profile!</strong>
-                          </p>
-                        </div>
-                      )
-                    )}
-
-                    {duplicateSubmissionError && (
-                      <div style={{
-                        background: 'linear-gradient(135deg, #fef2f2, #fff1f2)',
-                        border: '2px solid #fca5a5',
-                        borderRadius: '12px',
-                        padding: '16px',
-                        marginBottom: '16px',
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: '12px',
-                        animation: 'fadeIn 0.3s ease'
-                      }}>
-                        <ShieldAlert size={24} style={{ color: '#dc2626', flexShrink: 0, marginTop: '2px' }} />
-                        <div>
-                          <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: '700', color: '#991b1b' }}>Duplicate Application Detected</p>
-                          <p style={{ margin: '4px 0 0 0', fontSize: '0.75rem', color: '#b91c1c', lineHeight: '1.5' }}>{duplicateSubmissionError}</p>
-                        </div>
-                      </div>
-                    )}
-
                     <div className="premium-card" style={{ borderTop: '6px solid var(--primary)', margin: '0 0 20px 0' }}>
                       <h4 style={{ fontSize: '0.95rem', marginBottom: '16px', color: '#1e293b' }}>Application Data Form</h4>
 
-                      {/* Render checklist fields chosen by Admin */}
+                      {/* Render checklist fields chosen by Admin (+ ensure phone & dob for status check) */}
                       {(() => {
-                        let fieldsConfig = safeJsonParse(selectedForm.required_fields, []);
-                        const isCase2 = currentUser && !!(currentUser.district || currentUser.religion || currentUser.state || currentUser.father_name);
-
-                        if (selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai' && !isCase2) {
-                          const canFields = [
-                            'aadhar', 'phone', 'name', 'name_tamil', 'gender', 'marital_status', 'dob',
-                            'father_name', 'mother_name', 'father_name_tamil', 'mother_name_tamil',
-                            'religion', 'community', 'state', 'district', 'taluk', 'revenue_village',
-                            'street_name', 'door_no', 'pincode', 'address'
-                          ];
-                          fieldsConfig = Array.from(new Set([...canFields, ...fieldsConfig]));
-                        }
+                        const rawFieldsConfig = safeJsonParse(selectedForm.required_fields, []);
+                        const fieldsConfig = Array.from(new Set([...rawFieldsConfig, 'phone', 'dob']));
 
                         return fieldsConfig.map(fieldId => {
                           const fieldConfig = STANDARD_FIELDS[fieldId];
                           if (!fieldConfig) return null;
-                          const isRequired = fieldConfig.required || (selectedForm.category && selectedForm.category.toLowerCase() === 'e sevai');
+                          const isRequired = Boolean(fieldConfig.required);
 
                           return (
                             <div key={fieldId} className="premium-input-group">
@@ -3597,39 +3222,14 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                                   required={isRequired}
                                 />
                               ) : (
-                                <div style={{ position: 'relative' }}>
-                                  <input
-                                    type={fieldConfig.type}
-                                    value={formData[fieldId] || ''}
-                                    onChange={(e) => handleFieldChange(fieldId, e.target.value)}
-                                    className="premium-input"
-                                    placeholder={`Enter ${fieldConfig.label.toLowerCase()}`}
-                                    required={isRequired}
-                                    readOnly={(fieldId === 'aadhar' || fieldId === 'phone') && currentUser && !!currentUser[fieldId]}
-                                    style={(fieldId === 'aadhar' || fieldId === 'phone') && currentUser && currentUser[fieldId] ? {
-                                      backgroundColor: '#f1f5f9',
-                                      color: '#64748b',
-                                      cursor: 'not-allowed',
-                                      borderColor: '#e2e8f0'
-                                    } : {}}
-                                  />
-                                  {(fieldId === 'aadhar' || fieldId === 'phone') && currentUser && currentUser[fieldId] && (
-                                    <span style={{
-                                      position: 'absolute',
-                                      right: '10px',
-                                      top: '50%',
-                                      transform: 'translateY(-50%)',
-                                      fontSize: '0.65rem',
-                                      color: '#94a3b8',
-                                      fontWeight: '700',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '3px'
-                                    }}>
-                                      🔒 Non-editable
-                                    </span>
-                                  )}
-                                </div>
+                                <input
+                                  type={fieldConfig.type}
+                                  value={formData[fieldId] || ''}
+                                  onChange={(e) => handleFieldChange(fieldId, e.target.value)}
+                                  className="premium-input"
+                                  placeholder={`Enter ${fieldConfig.label.toLowerCase()}`}
+                                  required={isRequired}
+                                />
                               )}
                             </div>
                           );
@@ -3822,7 +3422,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                       <h4 style={{ fontSize: '0.85rem', color: 'var(--primary)', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px', marginBottom: '10px' }}>Application Information</h4>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {(() => {
-                          const reqFieldsKeys = safeJsonParse(selectedForm.required_fields, []);
+                          const reqFieldsKeys = Array.from(new Set([...safeJsonParse(selectedForm.required_fields, []), 'phone', 'dob']));
                           const customFields = safeJsonParse(selectedForm.fields, []);
                           const previewItems = [];
 
@@ -3890,7 +3490,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                         onClick={async () => {
                           setLoading(true);
                           try {
-                            const reqFieldsKeys = safeJsonParse(selectedForm.required_fields, []);
+                            const reqFieldsKeys = Array.from(new Set([...safeJsonParse(selectedForm.required_fields, []), 'phone', 'dob']));
                             const customFields = safeJsonParse(selectedForm.fields, []);
                             const responsesPack = {};
 
@@ -3929,13 +3529,12 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                             await new Promise(resolve => setTimeout(resolve, 1500));
 
                             // Synchronize status list immediately in-memory
-                            const phoneVal = formData.phone || currentUser?.phone || '';
-                            const dobVal = '';
-                            const aadharVal = formData.aadhar || currentUser?.aadhar || '';
-                            if (phoneVal) {
+                            const phoneVal = (formData.phone || '').replace(/\D/g, '').slice(-10);
+                            const dobVal = (formData.dob || '').trim();
+                            if (phoneVal && dobVal) {
                               try {
                                 console.log('[Fetch] Re-fetching user applications after draft save...');
-                                const freshApps = await getUserStatus(phoneVal, dobVal, aadharVal);
+                                const freshApps = await getUserStatus(phoneVal, dobVal, '');
                                 console.log('[Fetch] Refreshed applications data after draft:', freshApps?.length, 'records');
                                 setUserApplications(freshApps);
                                 setHasSearchedStatus(true);
@@ -3948,7 +3547,7 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                             // Increment refresh key to force status useEffect re-fetch
                             setStatusRefreshKey(prev => prev + 1);
 
-                            alert('Draft saved successfully! You can search/resume your draft using your phone/aadhar in the status tab.');
+                            alert('Draft saved successfully! You can search/resume your draft using your Phone Number & Date of Birth in the Status section.');
                           } catch (err) {
                             console.error(err);
                             alert('Failed to save draft. ' + err.message);
@@ -4073,10 +3672,12 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                         <span className="receipt-item-label" style={{ color: '#64748b' }}>Service Applied:</span>
                         <span className="receipt-item-val form-title-display" style={{ fontWeight: '700', whiteSpace: 'pre-line', lineHeight: '1.3' }}>{selectedForm.title}</span>
                       </div>
-                      <div className="receipt-item" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
-                        <span className="receipt-item-label" style={{ color: '#64748b' }}>Aadhaar Number:</span>
-                        <span className="receipt-item-val" style={{ fontWeight: '700' }}>{submissionResult.aadhar.replace(/(\d{4})/g, '$1 ').trim()}</span>
-                      </div>
+                      {submissionResult.aadhar && (
+                        <div className="receipt-item" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
+                          <span className="receipt-item-label" style={{ color: '#64748b' }}>Aadhaar Number:</span>
+                          <span className="receipt-item-val" style={{ fontWeight: '700' }}>{String(submissionResult.aadhar).replace(/(\d{4})/g, '$1 ').trim()}</span>
+                        </div>
+                      )}
                       <div className="receipt-item" style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
                         <span className="receipt-item-label" style={{ color: '#64748b' }}>Phone Number:</span>
                         <span className="receipt-item-val" style={{ fontWeight: '700' }}>{submissionResult.phone}</span>
@@ -4493,302 +4094,208 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
           </div>
         )}
 
-        {/* --- TAB 3: INFO HUB (அரசு தகவல்கள் & வழிகாட்டுதல்கள்) --- */}
+        {/* --- TAB 3: INFO (Same UI & UX as Jobs + Phone/DOB Status Checker) --- */}
         {(activeTab === 'info' || activeTab === 'status') && (
-          <div style={{ padding: '0 8px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            
+          <div className="desktop-grid-2" style={{ padding: '0 8px' }}>
             {selectedInfoDetails ? (
-              /* --- INFO DETAILS VIEW (Rich JSON: Headings h1-h4, Table, Line Imgs, Links) --- */
-              <div className="desktop-grid-2">
+              (selectedInfoDetails.coming_soon === true || String(selectedInfoDetails.coming_soon).toLowerCase() === 'true') ? (
+                <div style={{ gridColumn: 'span 2', minHeight: 'calc(100vh - 270px)', display: 'flex', flexDirection: 'column' }}>
+                  <div className="premium-card text-center" style={{ flex: 1, padding: '32px 24px', borderTop: '6px solid #f59e0b', background: 'white', borderRadius: '16px', display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'center', justifyContent: 'center' }}>
+                    <button
+                      onClick={handleCloseInfoDetails}
+                      className="premium-btn premium-btn-secondary"
+                      style={{ width: 'fit-content', padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '8px', alignSelf: 'flex-start' }}
+                    >
+                      <ArrowLeft size={16} /> Back to Info
+                    </button>
+                    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: '16px' }}>
+                      <Clock size={48} style={{ color: '#f59e0b', margin: '0 auto', animation: 'pulse-text 2s ease-in-out infinite' }} />
+                      <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-light-main)', margin: '0', lineHeight: '1.3' }}>
+                        {selectedInfoDetails.title}
+                      </h2>
+                      <h3 style={{ fontSize: '1.25rem', fontWeight: '800', color: '#d97706', margin: '0' }}>updated .... coming soon...</h3>
+                      <p style={{ fontSize: '0.85rem', color: '#64748b', margin: 0, maxWidth: '360px', lineHeight: '1.5' }}>
+                        The details for this information guide are currently being updated. Please check back soon!
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
                 <div style={{ gridColumn: 'span 2' }}>
                   <div className="premium-card" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px', borderTop: '6px solid var(--primary)', background: 'white', borderRadius: '16px' }}>
-                    
-                    {/* Back Button */}
+
+                    {/* Nested Details Back Button */}
                     <button
-                      onClick={() => setSelectedInfoDetails(null)}
+                      onClick={handleCloseInfoDetails}
                       className="premium-btn premium-btn-secondary"
-                      style={{ width: 'fit-content', padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}
+                      style={{ width: 'fit-content', padding: '8px 16px', display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}
                     >
-                      <ArrowLeft size={16} /> Back to Info (தகவல்கள்)
+                      <ArrowLeft size={16} /> Back to Info
                     </button>
 
-                    {/* Category & Date Badge */}
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span style={{
-                        background: 'rgba(16, 185, 129, 0.12)',
-                        color: 'var(--primary)',
-                        fontSize: '0.74rem',
-                        fontWeight: 800,
-                        padding: '3px 10px',
-                        borderRadius: '999px',
-                        border: '1px solid rgba(16, 185, 129, 0.25)'
-                      }}>
-                        {selectedInfoDetails.category || 'Information'}
-                      </span>
-                      {selectedInfoDetails.date && (
-                        <span style={{ fontSize: '0.76rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Calendar size={13} /> {selectedInfoDetails.date}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Title */}
-                    <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--text-light-main)', margin: '0', lineHeight: '1.35' }}>
+                    <h2 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--text-light-main)', margin: '0', lineHeight: '1.3' }}>
                       {selectedInfoDetails.title}
                     </h2>
-
-                    {/* Subtitle */}
-                    {selectedInfoDetails.subtitle && (
-                      <p style={{ color: '#64748b', fontSize: '0.94rem', lineHeight: '1.5', margin: 0 }}>
-                        {selectedInfoDetails.subtitle}
-                      </p>
+                    {(selectedInfoDetails.start_date || selectedInfoDetails.end_date || selectedInfoDetails.date) && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '0.8rem', color: '#475569', background: '#f8fafc', padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', width: 'fit-content', marginTop: '4px', alignItems: 'center' }}>
+                        {(selectedInfoDetails.start_date || selectedInfoDetails.date) && (
+                          <span><strong>Updated:</strong> {formatDate(selectedInfoDetails.start_date || selectedInfoDetails.date)}</span>
+                        )}
+                        {(selectedInfoDetails.start_date || selectedInfoDetails.date) && selectedInfoDetails.end_date && <span style={{ color: '#cbd5e1' }}>|</span>}
+                        {selectedInfoDetails.end_date && (
+                          <span style={{ color: '#ef4444' }}><strong>Last Date:</strong> {formatDate(selectedInfoDetails.end_date)}</span>
+                        )}
+                      </div>
                     )}
 
-                    {/* Cover Image (if available) */}
-                    {selectedInfoDetails.img_url && (
-                      <div style={{ borderRadius: '14px', overflow: 'hidden', border: '1px solid rgba(0,0,0,0.06)', background: '#fafafa', width: '100%', maxHeight: '320px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '4px 0' }}>
+                    {selectedInfoDetails.img_url && selectedInfoDetails.img_url.trim() !== '' && (
+                      <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(0,0,0,0.06)', background: '#fafafa', width: '100%', aspectRatio: '1 / 1', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '8px 0' }}>
                         <img
-                          src={typeof getImageUrl === 'function' ? getImageUrl(selectedInfoDetails.img_url) : selectedInfoDetails.img_url}
+                          src={getImageUrl(selectedInfoDetails.img_url)}
+                          referrerPolicy="no-referrer"
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                           alt={selectedInfoDetails.title}
-                          style={{ width: '100%', height: 'auto', maxHeight: '320px', objectFit: 'cover' }}
                         />
                       </div>
                     )}
 
-                    {/* Rich JSON Content Renderer (Headings h1-h4, Table, Line Imgs, Links) */}
-                    {renderRichInfoContent(selectedInfoDetails.content || selectedInfoDetails.sections)}
+                    {(selectedInfoDetails.description || selectedInfoDetails.subtitle) && (
+                      <p style={{ color: '#475569', fontSize: '1rem', lineHeight: '1.6', margin: 0, paddingBottom: '16px', borderBottom: '1px solid rgba(0,0,0,0.06)' }}>
+                        {selectedInfoDetails.description || selectedInfoDetails.subtitle}
+                      </p>
+                    )}
 
-                    {/* Bottom Action Row (Link URL, WhatsApp Share) */}
-                    <div style={{ marginTop: '20px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
-                      {selectedInfoDetails.link_url && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const url = selectedInfoDetails.link_url;
-                            if (url.startsWith('http://') || url.startsWith('https://')) {
-                              window.open(url, '_blank');
-                            } else if (url.startsWith('/user')) {
-                              const searchPart = url.split('?')[1];
-                              if (searchPart) setSearchParams(new URLSearchParams(searchPart));
-                            } else {
-                              window.open(url.startsWith('wa.me') ? ('https://' + url) : url, '_blank');
-                            }
-                          }}
-                          className="premium-btn premium-btn-primary"
-                          style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '14px', fontSize: '1rem', fontWeight: 800 }}
-                        >
-                          {selectedInfoDetails.link_label || 'Visit Official Link'} <ExternalLink size={18} />
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleWhatsAppShare(selectedInfoDetails.title, selectedInfoDetails.subtitle, window.location.href)}
-                        className="premium-btn premium-btn-primary"
-                        style={{ width: '52px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '10px' }}
-                        title="Share on WhatsApp"
-                      >
-                        <Share2 size={20} />
-                      </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '8px' }}>
+                      {selectedInfoDetails.details_doc && selectedInfoDetails.details_doc.trim() !== ''
+                        ? parseDetailsDoc(selectedInfoDetails.details_doc, jobDetailsInnerAds, setSelectedInfoDetails, setSearchParams)
+                        : renderRichInfoContent(selectedInfoDetails.content || selectedInfoDetails.sections)
+                      }
                     </div>
 
+                    {(() => {
+                      const actionUrl = (selectedInfoDetails.apply_url || selectedInfoDetails.link_url || '').trim();
+                      const actionLabel = selectedInfoDetails.button_name || selectedInfoDetails.link_label || 'Visit Official Link';
+                      const shareDesc = selectedInfoDetails.description || selectedInfoDetails.subtitle || '';
+                      const sharePath = `/info/${selectedInfoDetails.slug || selectedInfoDetails.id}`;
+
+                      if (actionUrl && actionUrl.toLowerCase() !== 'none') {
+                        return (
+                          <div style={{ marginTop: '24px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '24px', display: 'flex', gap: '10px' }}>
+                            <button
+                              onClick={() => {
+                                setSelectedInfoDetails(null);
+                                if (actionUrl.startsWith('/user')) {
+                                  const urlParams = new URLSearchParams(actionUrl.split('?')[1]);
+                                  setSearchParams(urlParams);
+                                } else {
+                                  window.open(actionUrl.startsWith('wa.me') ? ('https://' + actionUrl) : actionUrl, '_blank');
+                                }
+                              }}
+                              className="premium-btn premium-btn-primary"
+                              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '14px', fontSize: '1.1rem' }}
+                            >
+                              {actionLabel} <ChevronRight size={20} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleWhatsAppShare(selectedInfoDetails.title, shareDesc, sharePath)}
+                              className="premium-btn premium-btn-primary"
+                              style={{ width: '52px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
+                              title="Share on WhatsApp"
+                            >
+                              <Share2 size={22} />
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div style={{ marginTop: '24px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '24px' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleWhatsAppShare(selectedInfoDetails.title, shareDesc, sharePath)}
+                            className="premium-btn premium-btn-primary"
+                            style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '14px', fontSize: '1.1rem', borderRadius: '8px', fontWeight: 'bold' }}
+                            title="Share on WhatsApp"
+                          >
+                            <Share2 size={20} /> Share on WhatsApp
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
-              </div>
+              )
             ) : (
-              /* --- INFO LISTINGS VIEW (Like Job Set) --- */
-              <div>
-                {/* Header Banner */}
-                <div style={{
-                  background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(5, 150, 105, 0.04) 100%)',
-                  border: '1.5px solid rgba(16, 185, 129, 0.25)',
-                  borderRadius: '16px',
-                  padding: '16px 20px',
-                  marginBottom: '18px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px'
-                }}>
-                  <div style={{
-                    width: '44px',
-                    height: '44px',
-                    borderRadius: '12px',
-                    background: 'var(--primary)',
-                    color: 'white',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    boxShadow: '0 4px 10px rgba(16, 185, 129, 0.3)'
-                  }}>
-                    <Info size={24} />
+              <>
+                {infoItems.length === 0 ? (
+                  <div className="premium-card text-center" style={{ padding: '40px 20px', gridColumn: 'span 2' }}>
+                    <p className="text-muted">No info guides published yet.</p>
                   </div>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0f172a' }}>
-                      அரசு தகவல்கள் & வழிகாட்டுதல்கள் (Info Hub)
-                    </h3>
-                    <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
-                      அரசு நலத்திட்டங்கள், வழிகாட்டுதல்கள், சான்றிதழ் விதிகள் மற்றும் முக்கிய தகவல்கள்
-                    </p>
-                  </div>
-                </div>
-
-                {/* Search Bar */}
-                <div style={{ position: 'relative', marginBottom: '14px' }}>
-                  <Search size={18} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                  <input
-                    type="text"
-                    value={infoSearchQuery}
-                    onChange={(e) => setInfoSearchQuery(e.target.value)}
-                    placeholder="Search info / தகவல்கள் தேடுக (தமிழ் / Eng)..."
-                    className="premium-input"
-                    style={{ paddingLeft: '42px', fontSize: '0.88rem', margin: 0, background: 'white' }}
-                  />
-                  {infoSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setInfoSearchQuery('')}
-                      style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}
-                    >
-                      <X size={16} />
-                    </button>
-                  )}
-                </div>
-
-                {/* Category Filter Pills */}
-                {(() => {
-                  const categories = ['all', ...Array.from(new Set(infoItems.map(i => i.category).filter(Boolean)))];
-                  return (
-                    <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '12px', marginBottom: '10px' }}>
-                      {categories.map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setInfoActiveCategory(cat)}
-                          style={{
-                            padding: '6px 14px',
-                            borderRadius: '999px',
-                            border: infoActiveCategory === cat ? '1.5px solid var(--primary)' : '1px solid #cbd5e1',
-                            background: infoActiveCategory === cat ? 'var(--primary)' : 'white',
-                            color: infoActiveCategory === cat ? 'white' : '#475569',
-                            fontSize: '0.76rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap',
-                            boxShadow: infoActiveCategory === cat ? '0 2px 6px rgba(16, 185, 129, 0.25)' : 'none',
-                            transition: 'all 0.15s ease'
-                          }}
-                        >
-                          {cat === 'all' ? 'அனைத்தும் (All)' : cat}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })()}
-
-                {/* Cards Grid */}
-                {(() => {
-                  const filtered = infoItems.filter(item => {
-                    if (infoActiveCategory !== 'all' && item.category !== infoActiveCategory) return false;
-                    if (infoSearchQuery.trim()) {
-                      const q = infoSearchQuery.toLowerCase();
-                      const matchTitle = (item.title || '').toLowerCase().includes(q);
-                      const matchSub = (item.subtitle || '').toLowerCase().includes(q);
-                      const matchCat = (item.category || '').toLowerCase().includes(q);
-                      return matchTitle || matchSub || matchCat;
-                    }
-                    return true;
-                  });
-
-                  if (filtered.length === 0) {
+                ) : (
+                  sortItems(infoItems).map((item, idx) => {
+                    const isInfoComingSoon = item.coming_soon === true || String(item.coming_soon).toLowerCase() === 'true';
+                    const itemDesc = item.description || item.subtitle || '';
                     return (
-                      <div className="premium-card text-center" style={{ padding: '36px 16px', background: 'white', borderRadius: '16px' }}>
-                        <Info size={36} style={{ color: '#cbd5e1', margin: '0 auto 10px auto' }} />
-                        <h4 style={{ margin: '0 0 6px 0', fontSize: '1rem', color: '#1e293b' }}>தகவல்கள் எதுவும் காணப்படவில்லை</h4>
-                        <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>தேடல் சொல்லை மாற்றி மீண்டும் முயற்சிக்கவும்.</p>
+                      <div key={item.id || idx} className="instagram-post-card scroll-reveal" data-scroll-reveal style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px', transitionDelay: `${(idx % 4) * 0.08}s` }}>
+                        <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-light-main)', margin: 0, lineHeight: '1.3', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          {item.title}
+                          {isInfoComingSoon && (
+                            <span className="badge badge-warning" style={{ background: '#fffbeb', color: '#d97706', border: '1px solid #fde68a', fontSize: '0.65rem', padding: '2px 6px', borderRadius: '4px', flexShrink: 0 }}>Upcoming</span>
+                          )}
+                        </h3>
+                        {(item.start_date || item.end_date || item.date) && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '0.75rem', color: '#475569', background: '#f8fafc', padding: '6px 10px', borderRadius: '8px', border: '1px solid #e2e8f0', width: 'fit-content', marginTop: '2px', alignItems: 'center' }}>
+                            {(item.start_date || item.date) && (
+                              <span><strong>Updated:</strong> {formatDate(item.start_date || item.date)}</span>
+                            )}
+                            {(item.start_date || item.date) && item.end_date && <span style={{ color: '#cbd5e1' }}>|</span>}
+                            {item.end_date && (
+                              <span style={{ color: '#ef4444' }}><strong>Last Date:</strong> {formatDate(item.end_date)}</span>
+                            )}
+                          </div>
+                        )}
+
+                        {item.img_url && item.img_url.trim() !== '' && (
+                          <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(0,0,0,0.06)', background: '#fafafa', width: '100%', aspectRatio: '1 / 1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            <img
+                              src={getImageUrl(item.img_url)}
+                              referrerPolicy="no-referrer"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                              alt={item.title}
+                            />
+                          </div>
+                        )}
+
+                        <p style={{ color: '#475569', fontSize: '0.9rem', lineHeight: '1.6', margin: 0 }}>
+                          {itemDesc}
+                        </p>
+
+                        <div style={{ display: 'flex', gap: '8px', width: '100%', marginTop: '4px' }}>
+                          <button
+                            onClick={() => handleOpenInfoDetails(item)}
+                            className="premium-btn premium-btn-primary"
+                            style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '11px', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 'bold' }}
+                          >
+                            View Details <ChevronRight size={18} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleWhatsAppShare(item.title, itemDesc, `/info/${item.slug || item.id}`)}
+                            className="premium-btn premium-btn-primary"
+                            style={{ width: '42px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                            title="Share on WhatsApp"
+                          >
+                            <Share2 size={18} />
+                          </button>
+                        </div>
                       </div>
                     );
-                  }
+                  })
+                )}
 
-                  return (
-                    <div className="desktop-grid-2" style={{ gap: '16px' }}>
-                      {filtered.map((item, idx) => (
-                        <div
-                          key={item.id || idx}
-                          onClick={() => setSelectedInfoDetails(item)}
-                          className="premium-card scroll-reveal"
-                          data-scroll-reveal
-                          style={{
-                            padding: '18px',
-                            background: 'white',
-                            borderRadius: '16px',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            justifyContent: 'space-between',
-                            borderTop: '4px solid var(--primary)',
-                            cursor: 'pointer',
-                            transition: 'transform 0.2s ease, box-shadow 0.2s ease'
-                          }}
-                        >
-                          <div>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                              <span style={{
-                                background: 'rgba(16, 185, 129, 0.1)',
-                                color: 'var(--primary)',
-                                fontSize: '0.7rem',
-                                fontWeight: 800,
-                                padding: '2px 8px',
-                                borderRadius: '999px',
-                                border: '1px solid rgba(16, 185, 129, 0.2)'
-                              }}>
-                                {item.category || 'Info'}
-                              </span>
-                              {item.date && (
-                                <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
-                                  {item.date}
-                                </span>
-                              )}
-                            </div>
-
-                            <h4 style={{ fontSize: '1.08rem', fontWeight: 800, color: 'var(--text-light-main)', margin: '0 0 8px 0', lineHeight: '1.35' }}>
-                              {item.title}
-                            </h4>
-
-                            {item.subtitle && (
-                              <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '0 0 14px 0', lineHeight: '1.5', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                                {item.subtitle}
-                              </p>
-                            )}
-
-                            {item.img_url && (
-                              <div style={{ borderRadius: '10px', overflow: 'hidden', height: '140px', background: '#f8fafc', marginBottom: '14px', border: '1px solid #f1f5f9' }}>
-                                <img
-                                  src={typeof getImageUrl === 'function' ? getImageUrl(item.img_url) : item.img_url}
-                                  alt={item.title}
-                                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                                />
-                              </div>
-                            )}
-                          </div>
-
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
-                            <span style={{ fontSize: '0.78rem', color: 'var(--primary)', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              விவரம் பார்க்க (View Details) <ChevronRight size={14} />
-                            </span>
-                            {item.link_url && (
-                              <span style={{ fontSize: '0.72rem', color: '#64748b', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                                <ExternalLink size={11} /> Link
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-
-                {/* Collapsible Application Status Lookup (Preserved for Citizen Convenience) */}
-                <div style={{ marginTop: '24px' }}>
+                {/* Collapsible Application Status Lookup (Only Phone No + Date of Birth) */}
+                <div style={{ gridColumn: 'span 2', marginTop: '8px' }}>
                   <div
                     onClick={() => setShowStatusLookupInInfo(!showStatusLookupInInfo)}
                     style={{
@@ -4817,72 +4324,161 @@ export default function UserPortal({ currentUser, onUpdateProfile, onLoginTrigge
                   {showStatusLookupInInfo && (
                     <div className="premium-card" style={{ marginTop: '12px', padding: '20px', background: 'white', borderRadius: '14px', borderTop: '4px solid var(--primary)' }}>
                       <form onSubmit={handleStatusLookup} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                        <div style={{ display: 'flex', gap: '10px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
-                          <button
-                            type="button"
-                            onClick={() => { setLookupType('phone'); setLookupAadhar(''); }}
-                            style={{
-                              flex: 1, padding: '7px', borderRadius: '8px', border: 'none', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer',
-                              background: lookupType === 'phone' ? 'white' : 'transparent',
-                              color: lookupType === 'phone' ? 'var(--primary)' : '#64748b'
-                            }}
-                          >
-                            Phone
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setLookupType('aadhar'); setLookupPhone(''); }}
-                            style={{
-                              flex: 1, padding: '7px', borderRadius: '8px', border: 'none', fontSize: '0.78rem', fontWeight: '700', cursor: 'pointer',
-                              background: lookupType === 'aadhar' ? 'white' : 'transparent',
-                              color: lookupType === 'aadhar' ? 'var(--primary)' : '#64748b'
-                            }}
-                          >
-                            Aadhaar
-                          </button>
-                        </div>
-                        {lookupType === 'phone' ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Phone size={14} style={{ color: 'var(--primary)' }} /> Phone Number (தொலைபேசி எண்) *
+                          </label>
                           <input
                             type="tel"
+                            maxLength={10}
                             value={lookupPhone}
-                            onChange={(e) => setLookupPhone(e.target.value)}
+                            onChange={(e) => setLookupPhone(e.target.value.replace(/\D/g, ''))}
                             placeholder="Enter 10-digit mobile number"
                             className="premium-input"
-                            style={{ fontSize: '0.85rem' }}
+                            style={{ fontSize: '0.85rem', margin: 0 }}
+                            required
                           />
-                        ) : (
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <label style={{ fontSize: '0.78rem', fontWeight: 700, color: '#334155', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <Calendar size={14} style={{ color: 'var(--primary)' }} /> Date of Birth (பிறந்த தேதி) *
+                          </label>
                           <input
-                            type="text"
-                            value={lookupAadhar}
-                            onChange={(e) => setLookupAadhar(e.target.value)}
-                            placeholder="Enter 12-digit Aadhaar number"
+                            type="date"
+                            value={lookupDob}
+                            onChange={(e) => setLookupDob(e.target.value)}
                             className="premium-input"
-                            style={{ fontSize: '0.85rem' }}
+                            style={{ fontSize: '0.85rem', margin: 0 }}
+                            required
                           />
-                        )}
-                        <button type="submit" disabled={isSearchingStatus} className="premium-btn premium-btn-primary" style={{ padding: '10px', fontSize: '0.85rem' }}>
-                          {isSearchingStatus ? 'Checking...' : 'Check Status'}
+                        </div>
+
+                        <button type="submit" disabled={searchingStatus} className="premium-btn premium-btn-primary" style={{ padding: '11px', fontSize: '0.85rem', fontWeight: 800 }}>
+                          {searchingStatus ? 'Checking Status...' : 'Check Status'}
                         </button>
                       </form>
 
-                      {statusLookupResults && statusLookupResults.length > 0 && (
-                        <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                          <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#0f172a' }}>Found {statusLookupResults.length} Applications:</span>
-                          {statusLookupResults.map(app => (
-                            <div key={app.id} style={{ padding: '10px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
-                              <div style={{ fontWeight: 800 }}>{app.form_title || 'Application'}</div>
-                              <div style={{ color: '#64748b', fontSize: '0.74rem' }}>Status: <strong>{app.status}</strong> | Date: {app.date}</div>
-                            </div>
-                          ))}
+                      {hasSearchedStatus && userApplications && userApplications.length > 0 && (
+                        <div style={{ marginTop: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                          <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0f172a' }}>
+                            Found {userApplications.length} Application{userApplications.length > 1 ? 's' : ''}:
+                          </span>
+                          {userApplications.map(app => {
+                            const linkedForm = forms.find(f => String(f.id) === String(app.form_id));
+                            const title = linkedForm?.title || app.form_title || 'Application';
+                            const progress = Number(app.progress_percent) || (app.payment_status === 'draft' ? 5 : 10);
+                            const payStatus = (app.payment_status || 'unpaid').toUpperCase();
+
+                            return (
+                              <div key={app.id} style={{ padding: '14px', background: '#f8fafc', borderRadius: '12px', border: '1.5px solid #e2e8f0', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                                  <div>
+                                    <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>{title}</div>
+                                    <div style={{ color: '#64748b', fontSize: '0.72rem', marginTop: '2px' }}>
+                                      ID: {app.id} {app.submitted_at ? `• ${formatDate(app.submitted_at)}` : ''}
+                                    </div>
+                                  </div>
+                                  <span className={`badge ${payStatus === 'PAID' ? 'badge-success' : payStatus === 'DRAFT' ? 'badge-warning' : 'badge-danger'}`} style={{ fontSize: '0.68rem', padding: '3px 8px', borderRadius: '999px' }}>
+                                    {payStatus}
+                                  </span>
+                                </div>
+
+                                <div>
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: 700, color: '#047857', marginBottom: '4px' }}>
+                                    <span>Progress</span>
+                                    <span>{progress}%</span>
+                                  </div>
+                                  <div style={{ width: '100%', height: '7px', background: '#e2e8f0', borderRadius: '999px', overflow: 'hidden' }}>
+                                    <div style={{ width: `${Math.min(100, progress)}%`, height: '100%', background: 'linear-gradient(90deg, #10b981, #059669)', borderRadius: '999px' }} />
+                                  </div>
+                                  {app.progress_desc && (
+                                    <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: '#475569' }}>{app.progress_desc}</p>
+                                  )}
+                                </div>
+
+                                {app.payment_status === 'draft' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => resumeApplicationDraft(app)}
+                                    className="premium-btn premium-btn-primary"
+                                    style={{ padding: '8px 12px', fontSize: '0.78rem', width: 'fit-content' }}
+                                  >
+                                    Resume Draft <ChevronRight size={14} />
+                                  </button>
+                                )}
+
+                                {app.uploaded_pdf_url && (
+                                  <a
+                                    href={getImageUrl(app.uploaded_pdf_url)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="premium-btn premium-btn-success"
+                                    style={{ padding: '8px 12px', fontSize: '0.78rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', width: 'fit-content' }}
+                                  >
+                                    <Download size={14} /> Download Certificate / Document
+                                  </a>
+                                )}
+
+                                {app.info_request_label && !app.info_request_response && (
+                                  <div style={{ marginTop: '4px', padding: '10px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                    <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#92400e' }}>
+                                      Admin Requested Info: {app.info_request_label}
+                                    </span>
+                                    {app.info_request_type === 'file' ? (
+                                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                        <input
+                                          type="file"
+                                          onChange={(e) => setInfoRequestFiles(prev => ({ ...prev, [app.id]: e.target.files[0] }))}
+                                          style={{ fontSize: '0.74rem', flex: 1 }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleInfoRequestSubmit(app.id, 'file')}
+                                          className="premium-btn premium-btn-primary"
+                                          style={{ padding: '6px 12px', fontSize: '0.74rem', width: 'auto' }}
+                                        >
+                                          Upload
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <div style={{ display: 'flex', gap: '8px' }}>
+                                        <input
+                                          type="text"
+                                          value={infoRequestTexts[app.id] || ''}
+                                          onChange={(e) => setInfoRequestTexts(prev => ({ ...prev, [app.id]: e.target.value }))}
+                                          placeholder="Enter your reply..."
+                                          className="premium-input"
+                                          style={{ padding: '6px 10px', fontSize: '0.78rem', margin: 0, flex: 1 }}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleInfoRequestSubmit(app.id, 'text')}
+                                          className="premium-btn premium-btn-primary"
+                                          style={{ padding: '6px 12px', fontSize: '0.74rem', width: 'auto' }}
+                                        >
+                                          Send
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {hasSearchedStatus && (!userApplications || userApplications.length === 0) && (
+                        <div style={{ marginTop: '14px', padding: '12px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '10px', fontSize: '0.8rem', color: '#991b1b', textAlign: 'center', fontWeight: 600 }}>
+                          No applications found for this Phone Number &amp; Date of Birth.
                         </div>
                       )}
                     </div>
                   )}
                 </div>
-
-              </div>
+              </>
             )}
-
           </div>
         )}
 

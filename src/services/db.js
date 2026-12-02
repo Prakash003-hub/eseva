@@ -503,14 +503,19 @@ export const saveLocalOgImage = async ({
         previousKey
       })
     });
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
       const data = await res.json();
       return data;
     }
+    if (!res.ok) {
+      return { success: false, error: `Server returned HTTP ${res.status}` };
+    }
   } catch (e) {
     console.warn('[Local OG Save API] Not running Vite dev server or error:', e);
+    return { success: false, error: e.message || 'Network error while saving OG image.' };
   }
-  return null;
+  return { success: false, error: 'OG upload API is unavailable (run npm run dev locally).' };
 };
 
 export const deleteRedirect = async (id) => {

@@ -249,27 +249,22 @@ const processUpload = async (json) => {
         if (width / height > targetRatio) {
           const cropW = Math.floor(height * targetRatio);
           const cropX = Math.max(0, Math.floor((width - cropW) / 2));
-          image.crop(cropX, 0, cropW, height);
+          image.crop({ x: cropX, y: 0, w: cropW, h: height });
         } else if (width / height < targetRatio) {
           const cropH = Math.floor(width / targetRatio);
           const cropY = Math.max(0, Math.floor((height - cropH) / 2));
-          image.crop(0, cropY, width, cropH);
+          image.crop({ x: 0, y: cropY, w: width, h: cropH });
         }
       }
 
       if (typeof image.resize === 'function') {
-        image.resize(targetW, targetH);
-      }
-      if (typeof image.quality === 'function') {
-        image.quality(85);
+        image.resize({ w: targetW, h: targetH });
       }
 
-      if (typeof image.getBufferAsync === 'function') {
+      if (typeof image.getBuffer === 'function') {
+        finalBuffer = await image.getBuffer('image/jpeg', { quality: 85 });
+      } else if (typeof image.getBufferAsync === 'function') {
         finalBuffer = await image.getBufferAsync('image/jpeg');
-      } else if (typeof image.getBuffer === 'function') {
-        finalBuffer = await new Promise((resolve) => {
-          image.getBuffer('image/jpeg', (err, buf) => resolve(err ? cleanBuffer : buf));
-        });
       }
     }
   } catch (error) {

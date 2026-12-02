@@ -501,8 +501,12 @@ export default function AdminPortal({ systemSettings }) {
   const handleJumpToOgSet = (targetPath, title = '', desc = '') => {
     setActiveTab('settings');
     setOgCustomPath(targetPath);
-    if (title) setOgTitle(title);
-    if (desc) setOgDescription(desc);
+    setOgTitle(title || '');
+    setOgDescription(desc || '');
+    setOgLocalFile(null);
+    const normalized = normalizeOgTargetPath(targetPath);
+    const existing = normalized.valid ? ogSavedList[normalized.routeKey] : null;
+    setOgLocalPreview(existing?.image ? `${existing.image}?t=${Date.now()}` : '');
     setTimeout(() => {
       const el = document.getElementById('og-image-uploader-section');
       if (el) {
@@ -852,6 +856,9 @@ export default function AdminPortal({ systemSettings }) {
     coming_soon: false
   });
   const [uploadingFormImg, setUploadingFormImg] = useState(false);
+  const [formOgFile, setFormOgFile] = useState(null);
+  const [formOgPreview, setFormOgPreview] = useState('');
+  const [formOgAspect, setFormOgAspect] = useState('landscape');
   
   // Submission Editor states
   const [editingResponses, setEditingResponses] = useState({});
@@ -939,6 +946,9 @@ export default function AdminPortal({ systemSettings }) {
   const [ogIsProcessingImg, setOgIsProcessingImg] = useState(false);
   const [ogCustomPath, setOgCustomPath] = useState('/form/form-slzjghgr');
   const [ogSavedList, setOgSavedList] = useState({});
+  const [ogLocalFile, setOgLocalFile] = useState(null);
+  const [ogLocalPreview, setOgLocalPreview] = useState('');
+  const [ogLocalSubmitting, setOgLocalSubmitting] = useState(false);
 
   const fetchLocalOgList = async () => {
     try {
@@ -1098,6 +1108,56 @@ export default function AdminPortal({ systemSettings }) {
     }
   };
 
+  const handleLocalOgSubmit = async (e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    if (!ogCustomPath.trim()) {
+      alert("Please enter a Target Path first (e.g. /form/form-slzjghgr).");
+      return;
+    }
+    if (!ogLocalFile) {
+      alert("Please select an OG image file first.");
+      return;
+    }
+    if (!['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
+      alert("This feature is only available during local development (localhost) because it writes directly to your local 'public/' directory.");
+      return;
+    }
+
+    const normalizedTarget = normalizeOgTargetPath(ogCustomPath.trim());
+    if (!normalizedTarget.valid) {
+      alert(normalizedTarget.error || 'Invalid target path.');
+      return;
+    }
+
+    const existingRecord = ogSavedList[normalizedTarget.routeKey];
+    setOgLocalSubmitting(true);
+    try {
+      const resData = await saveLocalOgImage({
+        targetPath: normalizedTarget.targetPath,
+        targetUrl: normalizedTarget.targetPath,
+        title: ogTitle.trim(),
+        description: ogDescription.trim(),
+        imageFile: ogLocalFile,
+        aspect: ogAspect,
+        overwrite: true,
+        previousKey: existingRecord?.target_path || ''
+      });
+
+      if (resData?.success) {
+        alert(`✅ OG Image for '${normalizedTarget.targetPath}' successfully stored locally! Run 'git push' to deploy.`);
+        setOgLocalFile(null);
+        setOgLocalPreview('');
+        await fetchLocalOgList();
+      } else {
+        alert("Failed to process image: " + (resData?.error || 'Unknown error'));
+      }
+    } catch (err) {
+      alert("Error uploading image: " + (err.message || err));
+    } finally {
+      setOgLocalSubmitting(false);
+    }
+  };
+
   const handleOgGenerate = async (e) => {
     e.preventDefault();
     if (!ogTargetUrl) {
@@ -1110,12 +1170,15 @@ export default function AdminPortal({ systemSettings }) {
     }
 
     let finalTarget = ogTargetUrl.trim();
-    if (!/^https?:\/\//i.test(finalTarget)) {
+    if (finalTarget.startsWith('/')) {
+      finalTarget = `${window.location.origin}${finalTarget}`;
+    } else if (!/^https?:\/\//i.test(finalTarget)) {
       finalTarget = 'https://' + finalTarget;
       setOgTargetUrl(finalTarget);
     }
 
-    const key = extractKeyFromTargetUrl(finalTarget);
+    const normalizedTarget = normalizeOgTargetPath(finalTarget);
+    const key = normalizedTarget.valid ? normalizedTarget.slug : extractKeyFromTargetUrl(finalTarget);
     const finalTitle = ogTitle.trim() || 'Subi e-sevai Service';
     const finalDesc = ogDescription.trim() || 'Click to view details on Subi e-sevai portal.';
 
@@ -1124,12 +1187,13 @@ export default function AdminPortal({ systemSettings }) {
       // Save strictly to local project files (public/uploads/ & public/data/og.json)
       const res = await saveLocalOgImage({
         key,
-        targetPath: finalTarget,
+        targetPath: normalizedTarget.valid ? normalizedTarget.targetPath : finalTarget,
         targetUrl: finalTarget,
         title: finalTitle,
         description: finalDesc,
         imageFile: ogImageFile,
-        aspect: ogAspect
+        aspect: ogAspect,
+        overwrite: true
       });
 
       if (!res || !res.success) {
@@ -1138,6 +1202,7 @@ export default function AdminPortal({ systemSettings }) {
 
       setOgGeneratedUrl(finalTarget);
       setOgIsGenerated(true);
+      await fetchLocalOgList();
       
       alert("OG Image auto-cropped, resized & saved locally to public/data/og.json & public/uploads/!");
     } catch (err) {
@@ -1741,16 +1806,46 @@ export default function AdminPortal({ systemSettings }) {
     };
 
     try {
-      if (editingFormId) {
-        await updateForm(editingFormId, payload);
-        alert('Form template updated successfully!');
-      } else {
-        await createForm(payload);
-        alert('New Form template created!');
-      }
-      resetFormBuilder();
+      const savedFormRes = editingFormId
+        ? await updateForm(editingFormId, payload)
+        : await createForm(payload);
+
       const formsData = await getForms();
       setForms(formsData);
+
+      let ogNotice = '';
+      if (formOgFile) {
+        const matchedForm = formsData.find(f => String(f.id) === String(editingFormId || savedFormRes?.id))
+          || formsData.find(f => (f.title || '').trim() === (payload.title || '').trim());
+        const targetSlug = matchedForm?.slug || matchedForm?.id || slugifyTitle(payload.title) || editingFormId;
+        const targetPath = `/form/${targetSlug}`;
+
+        if (['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
+          const existingRecord = ogSavedList[`form/${targetSlug}`] || (matchedForm?.id ? ogSavedList[`form/${matchedForm.id}`] : null);
+          const ogRes = await saveLocalOgImage({
+            targetPath,
+            targetUrl: targetPath,
+            title: payload.title,
+            description: payload.description,
+            imageFile: formOgFile,
+            aspect: formOgAspect,
+            overwrite: true,
+            previousKey: existingRecord?.target_path || ''
+          });
+
+          if (ogRes?.success) {
+            await fetchLocalOgList();
+            ogNotice = `\nOG image stored for ${targetPath}`;
+          } else {
+            ogNotice = `\n⚠️ OG image failed to store: ${ogRes?.error || 'Unknown error'}`;
+          }
+        } else {
+          ogNotice = '\n⚠️ Form saved, but local OG image storage requires running npm run dev locally.';
+        }
+      }
+
+      alert((editingFormId ? 'Form template updated successfully!' : 'New Form template created!') + ogNotice);
+      resetFormBuilder();
     } catch (err) {
       console.error(err);
       alert('Failed to save form template.');
@@ -1772,6 +1867,9 @@ export default function AdminPortal({ systemSettings }) {
       img_url: form.img_url || '',
       coming_soon: form.coming_soon === true || String(form.coming_soon).toLowerCase() === 'true'
     });
+    const existingOg = ogSavedList[`form/${form.slug || form.id}`] || ogSavedList[`form/${form.id}`];
+    setFormOgFile(null);
+    setFormOgPreview(existingOg?.image ? `${existingOg.image}?t=${Date.now()}` : '');
     document.getElementById('form-builder-panel')?.scrollIntoView({ behavior: 'smooth' });
   };
 
@@ -1815,6 +1913,9 @@ export default function AdminPortal({ systemSettings }) {
       img_url: '',
       coming_soon: false
     });
+    setFormOgFile(null);
+    setFormOgPreview('');
+    setFormOgAspect('landscape');
   };
 
   // --- USER & SUBMISSIONS OPERATIONS ---
@@ -5598,6 +5699,76 @@ ${fullUrl}`);
                   </label>
                 </div>
 
+                {/* OG Image Upload directly inside Form Builder (stored & submitted on save) */}
+                <div className="premium-input-group" style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                  <label className="premium-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                    <span>Form OG Image (WhatsApp Share Preview - Optional)</span>
+                    {formOgPreview && !formOgFile && (
+                      <span style={{ fontSize: '0.68rem', background: '#ecfdf5', color: '#047857', padding: '2px 6px', borderRadius: '4px', fontWeight: 700 }}>
+                        ✅ Saved OG
+                      </span>
+                    )}
+                  </label>
+                  {formOgPreview && (
+                    <div style={{ marginBottom: '10px', position: 'relative', width: '100%', height: '140px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-light)', background: '#ffffff' }}>
+                      <img
+                        src={formOgPreview}
+                        alt="Form OG Preview"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                      {formOgFile && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormOgFile(null);
+                            setFormOgPreview('');
+                          }}
+                          className="premium-btn premium-btn-danger"
+                          style={{ position: 'absolute', right: '6px', bottom: '6px', width: 'auto', padding: '4px 8px', fontSize: '0.7rem' }}
+                        >
+                          Clear Selected
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      value={formOgAspect}
+                      onChange={(e) => setFormOgAspect(e.target.value)}
+                      className="premium-input"
+                      style={{ padding: '6px 10px', fontSize: '0.78rem', width: 'auto', flex: '1 1 160px', margin: 0 }}
+                    >
+                      <option value="landscape">1.91:1 Landscape (1200x630)</option>
+                      <option value="square">1:1 Square (1024x1024)</option>
+                    </select>
+                    <label className="premium-btn premium-btn-secondary" style={{ padding: '8px 12px', fontSize: '0.8rem', display: 'inline-flex', gap: '6px', cursor: 'pointer', background: 'white', border: '1.5px dashed var(--primary)', margin: 0, width: 'auto' }}>
+                      <ImageIcon size={15} style={{ color: 'var(--primary)' }} />
+                      {formOgFile ? 'Change OG Image' : (formOgPreview ? 'Replace OG Image' : 'Select OG Image')}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const processed = await resizeOgImage(file, formOgAspect);
+                            setFormOgFile(processed.file);
+                            setFormOgPreview(processed.preview);
+                          } catch {
+                            setFormOgFile(file);
+                            setFormOgPreview(URL.createObjectURL(file));
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <span style={{ fontSize: '0.68rem', color: '#64748b', display: 'block', marginTop: '6px' }}>
+                    Stored automatically for <code>/form/[slug]</code> when you click "{editingFormId ? 'Update Template' : 'Save Form Template'}".
+                  </span>
+                </div>
+
                 <div className="premium-input-group">
                   <label className="premium-label">Service Fee (Receipt Amount in INR) *</label>
                   <input 
@@ -6629,7 +6800,7 @@ ${fullUrl}`);
                               const selectedInfoItem = infoHubList.find(i => `/info/${i.slug || i.id}` === e.target.value || `/info/${i.id}` === e.target.value);
                               if (selectedInfoItem) {
                                 if (selectedInfoItem.title) setOgTitle(selectedInfoItem.title);
-                                if (selectedInfoItem.subtitle) setOgDescription(selectedInfoItem.subtitle);
+                                if (selectedInfoItem.subtitle || selectedInfoItem.description) setOgDescription(selectedInfoItem.subtitle || selectedInfoItem.description);
                               }
                             }
                           }}
@@ -6656,15 +6827,73 @@ ${fullUrl}`);
                       </span>
                     </div>
 
-                    {/* Aspect Ratio & File Upload Row */}
-                    <div style={{ display: 'flex', gap: '16px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minWidth: '180px' }}>
+                    {/* OG Title & Description Inputs */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#1e293b' }}>
+                          OG Share Title (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={ogTitle}
+                          onChange={(e) => setOgTitle(e.target.value)}
+                          placeholder="e.g. Income Certificate Application"
+                          className="premium-input"
+                          style={{ padding: '8px 10px', fontSize: '0.82rem', margin: 0 }}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <label style={{ fontSize: '0.75rem', fontWeight: 700, color: '#1e293b' }}>
+                          OG Share Description (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={ogDescription}
+                          onChange={(e) => setOgDescription(e.target.value)}
+                          placeholder="Short description shown on WhatsApp..."
+                          className="premium-input"
+                          style={{ padding: '8px 10px', fontSize: '0.82rem', margin: 0 }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Selected OG Preview */}
+                    {ogLocalPreview && (
+                      <div style={{ position: 'relative', borderRadius: '10px', overflow: 'hidden', border: '1px solid #cbd5e1', background: 'white', maxHeight: '180px' }}>
+                        <img
+                          src={ogLocalPreview}
+                          alt="Selected OG Preview"
+                          style={{ width: '100%', maxHeight: '180px', objectFit: 'cover', display: 'block' }}
+                        />
+                        {ogLocalFile ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOgLocalFile(null);
+                              setOgLocalPreview('');
+                            }}
+                            className="premium-btn premium-btn-danger"
+                            style={{ position: 'absolute', right: '8px', bottom: '8px', width: 'auto', padding: '4px 10px', fontSize: '0.72rem' }}
+                          >
+                            Remove Selected
+                          </button>
+                        ) : (
+                          <span style={{ position: 'absolute', left: '8px', bottom: '8px', background: 'rgba(15, 23, 42, 0.78)', color: '#a7f3d0', fontSize: '0.7rem', fontWeight: 700, padding: '3px 8px', borderRadius: '6px' }}>
+                            Current Saved OG Image (select a new file to replace)
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Aspect Ratio, File Picker & Explicit Submit Row */}
+                    <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 180px' }}>
                         <label style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-light-muted)' }}>Target Aspect Ratio</label>
                         <select 
                           value={ogAspect}
                           onChange={(e) => setOgAspect(e.target.value)}
                           className="premium-input" 
-                          style={{ padding: '8px 10px', fontSize: '0.8rem', height: '38px', width: '100%', fontWeight: 700, color: 'var(--primary)' }}
+                          style={{ padding: '8px 10px', fontSize: '0.8rem', height: '38px', width: '100%', fontWeight: 700, color: 'var(--primary)', margin: 0 }}
                         >
                           <option value="landscape">1.91:1 Landscape (1200x630)</option>
                           <option value="square">1:1 Square (1024x1024)</option>
@@ -6672,55 +6901,51 @@ ${fullUrl}`);
                       </div>
 
                       <div style={{ flexShrink: 0 }}>
-                        <label className="premium-btn premium-btn-primary" style={{ padding: '10px 18px', fontSize: '0.85rem', display: 'flex', gap: '8px', cursor: 'pointer', margin: 0, height: '38px', alignItems: 'center' }}>
-                          <Upload size={16} />
-                          <span>Upload & Save Asset</span>
+                        <label className="premium-btn premium-btn-secondary" style={{ padding: '10px 16px', fontSize: '0.82rem', display: 'flex', gap: '8px', cursor: 'pointer', margin: 0, height: '38px', alignItems: 'center', background: 'white', border: '1.5px dashed var(--primary)' }}>
+                          <Upload size={16} style={{ color: 'var(--primary)' }} />
+                          <span>{ogLocalFile ? 'Change Image' : 'Select OG Image'}</span>
                           <input 
                             type="file" 
                             accept="image/*"
                             onChange={async (e) => {
-                              const file = e.target.files[0];
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
                               if (!file) return;
-                              if (!ogCustomPath.trim()) {
-                                alert("Please enter a Target Path first (e.g. /form/form-slzjghgr).");
-                                return;
-                              }
-                              
-                              if (!['localhost', '127.0.0.1', '::1'].includes(window.location.hostname)) {
-                                alert("This feature is only available during local development (localhost) because it writes directly to your local 'public/' directory.");
-                                return;
-                              }
-
-                              const normalizedTarget = normalizeOgTargetPath(ogCustomPath.trim());
-                              if (!normalizedTarget.valid) {
-                                alert(normalizedTarget.error || 'Invalid target path.');
-                                return;
-                              }
-
-                              const existingRecord = ogSavedList[normalizedTarget.routeKey];
                               try {
-                                const resData = await saveLocalOgImage({
-                                  targetPath: normalizedTarget.targetPath,
-                                  targetUrl: normalizedTarget.targetPath,
-                                  imageFile: file,
-                                  aspect: ogAspect,
-                                  overwrite: Boolean(existingRecord),
-                                  previousKey: existingRecord?.target_path || ''
-                                });
-
-                                if (resData?.success) {
-                                  alert(`✅ OG Image for '${normalizedTarget.targetPath}' successfully auto-cropped, compressed, and saved locally! Run 'git push' to deploy.`);
-                                  fetchLocalOgList();
-                                } else {
-                                  alert("Failed to process image: " + (resData?.error || 'Unknown error'));
-                                }
-                              } catch (err) {
-                                alert("Error uploading image: " + err.message);
+                                const processed = await resizeOgImage(file, ogAspect);
+                                setOgLocalFile(processed.file);
+                                setOgLocalPreview(processed.preview);
+                              } catch {
+                                setOgLocalFile(file);
+                                setOgLocalPreview(URL.createObjectURL(file));
                               }
                             }}
                             style={{ display: 'none' }}
                           />
                         </label>
+                      </div>
+
+                      <div style={{ flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          disabled={ogLocalSubmitting || !ogLocalFile}
+                          onClick={handleLocalOgSubmit}
+                          className="premium-btn premium-btn-primary"
+                          style={{
+                            padding: '10px 18px',
+                            fontSize: '0.85rem',
+                            display: 'flex',
+                            gap: '8px',
+                            cursor: (ogLocalSubmitting || !ogLocalFile) ? 'not-allowed' : 'pointer',
+                            margin: 0,
+                            height: '38px',
+                            alignItems: 'center',
+                            opacity: (ogLocalSubmitting || !ogLocalFile) ? 0.65 : 1
+                          }}
+                        >
+                          <Save size={16} />
+                          <span>{ogLocalSubmitting ? 'Storing...' : 'Store & Submit OG Image'}</span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -6814,9 +7039,11 @@ ${fullUrl}`);
                                 type="button"
                                 onClick={() => {
                                   setOgCustomPath(item.target_path || item.target_url || `/form/${key}`);
-                                  if (item.title) setOgTitle(item.title);
-                                  if (item.description) setOgDescription(item.description);
-                                  window.scrollTo({ top: 350, behavior: 'smooth' });
+                                  setOgTitle(item.title || '');
+                                  setOgDescription(item.description || '');
+                                  setOgLocalFile(null);
+                                  setOgLocalPreview(item.image ? `${item.image}?t=${Date.now()}` : '');
+                                  document.getElementById('og-image-uploader-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                                 }}
                                 className="premium-btn premium-btn-secondary"
                                 style={{ padding: '6px 12px', fontSize: '0.75rem', width: 'auto', margin: 0 }}

@@ -1,39 +1,29 @@
 /**
- * Online Print Management System - High-Quality Image-to-PDF Generator
- * Generates ISO A4 (210 x 297 mm) multi-page PDFs using jsPDF and Canvas.
+ * Ultra Image Editing – Symbol Print: Print-Ready A4 PDF Generator (pdf-lib)
+ * Assembles edited pages into ISO A4 (210 x 297 mm) PDFs preserving exact page order,
+ * layout formatting, margins, orientation, and target DPI quality.
  */
 
-import { jsPDF } from 'jspdf';
-import { renderProcessedImage, canvasToDataUrl } from './imageEditor';
+import { PDFDocument, rgb } from 'pdf-lib';
+import { renderProcessedImage, canvasToBlob } from './imageEditor';
 
-// Standard A4 dimensions in millimeters
+// Standard ISO A4 dimensions in millimeters & PDF points (1 mm = 72 / 25.4 pt)
 export const A4_WIDTH_MM = 210;
 export const A4_HEIGHT_MM = 297;
+const MM_TO_PT = 72 / 25.4;
 
-/**
- * Available Layout Configurations:
- * - '1-per-page': Single image centered on A4 sheet
- * - '2-per-page': Two images per A4 sheet (top & bottom)
- * - '4-per-page': Four images per A4 sheet (2x2 grid)
- * - 'passport': 35x45mm passport photos in a neat printable grid
- * - 'id-card': Front and back ID cards (85.6 x 54 mm) centered
- * - 'full-page': Image filling A4 page with minimal border
- */
 export const LAYOUT_OPTIONS = [
-  { id: '1-per-page', name: '1 per page', desc: '1 image centered on A4 sheet' },
-  { id: '2-per-page', name: '2 per page', desc: '2 images per A4 sheet (Top & Bottom)' },
-  { id: '4-per-page', name: '4 per page', desc: '4 images per A4 sheet (2x2 Grid)' },
+  { id: '1-per-page', name: '1 per page', desc: '1 document/photo centered on A4 sheet' },
+  { id: '2-per-page', name: '2 per page', desc: '2 pages per A4 sheet (Top & Bottom)' },
+  { id: '4-per-page', name: '4 per page', desc: '4 pages per A4 sheet (2x2 Grid)' },
   { id: 'full-page', name: 'Full Page Fit', desc: 'Maximized on A4 with minimal margin' },
-  { id: 'passport', name: 'Passport Photos', desc: '35x45mm photo grid with cut lines' },
+  { id: 'passport', name: 'Passport Photos', desc: '35x45mm photo grid with cut guides' },
   { id: 'id-card', name: 'ID Card (Front & Back)', desc: 'Standard 85.6x54mm cards centered' }
 ];
 
-/**
- * Calculates bounding box inside an area preserving aspect ratio.
- */
 function fitIntoBox(imgWidth, imgHeight, boxWidth, boxHeight) {
-  const imgRatio = imgWidth / imgHeight;
-  const boxRatio = boxWidth / boxHeight;
+  const imgRatio = imgWidth / (imgHeight || 1);
+  const boxRatio = boxWidth / (boxHeight || 1);
 
   let w, h;
   if (imgRatio > boxRatio) {
@@ -43,212 +33,218 @@ function fitIntoBox(imgWidth, imgHeight, boxWidth, boxHeight) {
     h = boxHeight;
     w = boxHeight * imgRatio;
   }
-
   return { width: w, height: h };
 }
 
+function blobToUint8Array(blob) {
+  return blob.arrayBuffer().then((buf) => new Uint8Array(buf));
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Failed to encode PDF data URL'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 /**
- * Generates an A4 PDF from a list of image items.
- * Each item: { file, previewUrl, editState }
+ * Renders an edited page canvas and embeds it cleanly into a pdf-lib PDFDocument.
+ * Avoids lossy re-compression on crisp B&W / PNG-appropriate scans when using Original quality.
+ */
+async function embedCanvasIntoPdf(pdfDoc, canvas, qualityMode) {
+  const jpegQuality = qualityMode === 'original' ? 0.96 : qualityMode === 'high' ? 0.90 : 0.78;
+  const blob = await canvasToBlob(canvas, 'image/jpeg', jpegQuality);
+  const bytes = await blobToUint8Array(blob);
+  const embedded = await pdfDoc.embedJpg(bytes);
+  return { embedded, width: canvas.width, height: canvas.height };
+}
+
+/**
+ * Generates one multi-page print-ready A4 PDF using pdf-lib.
  */
 export async function generateA4PdfFromImages({
   images = [],
   layout = '1-per-page',
   orientation = 'portrait', // 'portrait' | 'landscape'
   marginMm = 10,
-  quality = 'high'          // 'original' | 'high' | 'standard'
+  quality = 'high',         // 'original' | 'high' | 'standard'
+  onProgress = null
 }) {
   if (!images || images.length === 0) {
-    throw new Error('No images provided for PDF generation');
+    throw new Error('No pages provided for PDF generation');
   }
 
   const isLandscape = orientation === 'landscape';
-  const pageWidth = isLandscape ? A4_HEIGHT_MM : A4_WIDTH_MM;
-  const pageHeight = isLandscape ? A4_WIDTH_MM : A4_HEIGHT_MM;
+  const pageWidthMm = isLandscape ? A4_HEIGHT_MM : A4_WIDTH_MM;
+  const pageHeightMm = isLandscape ? A4_WIDTH_MM : A4_HEIGHT_MM;
+  const pageW = pageWidthMm * MM_TO_PT;
+  const pageH = pageHeightMm * MM_TO_PT;
 
-  const pdf = new jsPDF({
-    orientation: isLandscape ? 'landscape' : 'portrait',
-    unit: 'mm',
-    format: 'a4',
-    compress: true
-  });
+  // Target pixel cap aligned to 300 DPI A4 (~2480x3508) vs fast standard (~1650px)
+  const maxDim = quality === 'original' ? 3200 : quality === 'high' ? 2480 : 1650;
 
-  const qualityFactor = quality === 'original' ? 0.98 : quality === 'high' ? 0.92 : 0.82;
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle('Symbol Print - Scanned Document');
+  pdfDoc.setCreator('Symbol Print Ultra Scanner');
 
-  // Process and render all images through the image editor
-  const processedCanvases = [];
+  const prepared = [];
   for (let i = 0; i < images.length; i++) {
+    if (typeof onProgress === 'function') {
+      onProgress({ current: i + 1, total: images.length, phase: 'rendering' });
+    }
     const item = images[i];
-    const source = item.previewUrl || item.dataUrl || item.file;
-    const canvas = await renderProcessedImage(source, item.editState || {});
-    processedCanvases.push(canvas);
+    const source = item.originalUrl || item.previewUrl || item.dataUrl || item.file;
+    const canvas = await renderProcessedImage(source, item.editState || {}, { maxDim });
+    const embeddedObj = await embedCanvasIntoPdf(pdfDoc, canvas, quality);
+    prepared.push(embeddedObj);
   }
 
-  // --- LAYOUT RENDERING ---
+  if (typeof onProgress === 'function') {
+    onProgress({ current: images.length, total: images.length, phase: 'assembling' });
+  }
+
+  // Note: pdf-lib Y-axis starts at BOTTOM-LEFT (0, 0), whereas mm helpers above use TOP-LEFT.
+  const drawTopDownImage = (page, embedded, xMm, yMmTop, wMm, hMm) => {
+    const xPt = xMm * MM_TO_PT;
+    const wPt = wMm * MM_TO_PT;
+    const hPt = hMm * MM_TO_PT;
+    const yPt = pageH - (yMmTop * MM_TO_PT) - hPt;
+    page.drawImage(embedded, { x: xPt, y: yPt, width: wPt, height: hPt });
+  };
+
+  const drawTopDownRect = (page, xMm, yMmTop, wMm, hMm, thickness = 0.5, grayLevel = 0.78) => {
+    const xPt = xMm * MM_TO_PT;
+    const wPt = wMm * MM_TO_PT;
+    const hPt = hMm * MM_TO_PT;
+    const yPt = pageH - (yMmTop * MM_TO_PT) - hPt;
+    page.drawRectangle({
+      x: xPt,
+      y: yPt,
+      width: wPt,
+      height: hPt,
+      borderColor: rgb(grayLevel, grayLevel, grayLevel),
+      borderWidth: thickness
+    });
+  };
 
   if (layout === 'passport') {
-    // Passport photo layout: 35 x 45 mm photos with thin cutting border
     const photoWidth = 35;
     const photoHeight = 45;
     const gapX = 6;
     const gapY = 8;
-    const cols = 4;
-    const rows = 4; // 16 photos per A4 page
+    const cols = isLandscape ? 6 : 4;
+    const rows = isLandscape ? 3 : 4;
 
     const gridWidth = cols * photoWidth + (cols - 1) * gapX;
-    const startX = (pageWidth - gridWidth) / 2;
-    const startY = 20;
+    const startX = (pageWidthMm - gridWidth) / 2;
+    const startY = 18;
 
-    let canvasIdx = 0;
-    let pageCount = 1;
-
-    while (canvasIdx < processedCanvases.length) {
-      if (pageCount > 1) {
-        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-      }
-
+    for (let idx = 0; idx < prepared.length; idx++) {
+      const page = pdfDoc.addPage([pageW, pageH]);
+      const item = prepared[idx];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const canvas = processedCanvases[canvasIdx % processedCanvases.length];
-          const imgData = canvasToDataUrl(canvas, 'image/jpeg', qualityFactor);
-
           const x = startX + c * (photoWidth + gapX);
           const y = startY + r * (photoHeight + gapY);
-
-          pdf.addImage(imgData, 'JPEG', x, y, photoWidth, photoHeight, undefined, 'FAST');
-          // Draw thin cut guides
-          pdf.setDrawColor(210, 210, 210);
-          pdf.setLineWidth(0.1);
-          pdf.rect(x, y, photoWidth, photoHeight);
+          drawTopDownImage(page, item.embedded, x, y, photoWidth, photoHeight);
+          drawTopDownRect(page, x, y, photoWidth, photoHeight, 0.35, 0.82);
         }
       }
-      canvasIdx += 1;
-      pageCount++;
     }
   } else if (layout === 'id-card') {
-    // ID Card layout: standard 85.6 x 54 mm (Front & Back)
     const cardWidth = 85.6;
     const cardHeight = 54;
     const gapY = 15;
 
-    let canvasIdx = 0;
-    let pageCount = 1;
+    for (let i = 0; i < prepared.length; i += 2) {
+      const page = pdfDoc.addPage([pageW, pageH]);
+      const hasSecond = i + 1 < prepared.length;
+      const totalH = hasSecond ? 2 * cardHeight + gapY : cardHeight;
+      const startX = (pageWidthMm - cardWidth) / 2;
+      const startY = (pageHeightMm - totalH) / 2;
 
-    while (canvasIdx < processedCanvases.length) {
-      if (pageCount > 1) {
-        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-      }
+      drawTopDownImage(page, prepared[i].embedded, startX, startY, cardWidth, cardHeight);
+      drawTopDownRect(page, startX, startY, cardWidth, cardHeight, 0.6, 0.7);
 
-      const totalH = 2 * cardHeight + gapY;
-      const startX = (pageWidth - cardWidth) / 2;
-      const startY = (pageHeight - totalH) / 2;
-
-      // Front card
-      const frontCanvas = processedCanvases[canvasIdx];
-      const frontData = canvasToDataUrl(frontCanvas, 'image/jpeg', qualityFactor);
-      pdf.addImage(frontData, 'JPEG', startX, startY, cardWidth, cardHeight, undefined, 'FAST');
-      pdf.setDrawColor(180, 180, 180);
-      pdf.setLineWidth(0.2);
-      pdf.rect(startX, startY, cardWidth, cardHeight);
-
-      // Back card (if available)
-      if (canvasIdx + 1 < processedCanvases.length) {
-        const backCanvas = processedCanvases[canvasIdx + 1];
-        const backData = canvasToDataUrl(backCanvas, 'image/jpeg', qualityFactor);
+      if (hasSecond) {
         const y2 = startY + cardHeight + gapY;
-        pdf.addImage(backData, 'JPEG', startX, y2, cardWidth, cardHeight, undefined, 'FAST');
-        pdf.rect(startX, y2, cardWidth, cardHeight);
-        canvasIdx += 2;
-      } else {
-        canvasIdx += 1;
+        drawTopDownImage(page, prepared[i + 1].embedded, startX, y2, cardWidth, cardHeight);
+        drawTopDownRect(page, startX, y2, cardWidth, cardHeight, 0.6, 0.7);
       }
-      pageCount++;
     }
   } else if (layout === '2-per-page') {
-    // 2 images per page: stacked top & bottom
-    const availableWidth = pageWidth - marginMm * 2;
-    const slotHeight = (pageHeight - marginMm * 2 - 8) / 2;
+    const availableWidth = pageWidthMm - marginMm * 2;
+    const slotHeight = (pageHeightMm - marginMm * 2 - 8) / 2;
 
-    for (let i = 0; i < processedCanvases.length; i += 2) {
-      if (i > 0) {
-        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-      }
+    for (let i = 0; i < prepared.length; i += 2) {
+      const page = pdfDoc.addPage([pageW, pageH]);
 
-      // Slot 1 (Top)
-      const canvas1 = processedCanvases[i];
-      const dims1 = fitIntoBox(canvas1.width, canvas1.height, availableWidth, slotHeight);
+      const p1 = prepared[i];
+      const dims1 = fitIntoBox(p1.width, p1.height, availableWidth, slotHeight);
       const x1 = marginMm + (availableWidth - dims1.width) / 2;
       const y1 = marginMm + (slotHeight - dims1.height) / 2;
-      pdf.addImage(canvasToDataUrl(canvas1, 'image/jpeg', qualityFactor), 'JPEG', x1, y1, dims1.width, dims1.height, undefined, 'FAST');
+      drawTopDownImage(page, p1.embedded, x1, y1, dims1.width, dims1.height);
 
-      // Slot 2 (Bottom)
-      if (i + 1 < processedCanvases.length) {
-        const canvas2 = processedCanvases[i + 1];
-        const dims2 = fitIntoBox(canvas2.width, canvas2.height, availableWidth, slotHeight);
+      if (i + 1 < prepared.length) {
+        const p2 = prepared[i + 1];
+        const dims2 = fitIntoBox(p2.width, p2.height, availableWidth, slotHeight);
         const x2 = marginMm + (availableWidth - dims2.width) / 2;
         const y2 = marginMm + slotHeight + 8 + (slotHeight - dims2.height) / 2;
-        pdf.addImage(canvasToDataUrl(canvas2, 'image/jpeg', qualityFactor), 'JPEG', x2, y2, dims2.width, dims2.height, undefined, 'FAST');
+        drawTopDownImage(page, p2.embedded, x2, y2, dims2.width, dims2.height);
       }
     }
   } else if (layout === '4-per-page') {
-    // 4 images per page (2x2 grid)
     const gap = 6;
-    const slotWidth = (pageWidth - marginMm * 2 - gap) / 2;
-    const slotHeight = (pageHeight - marginMm * 2 - gap) / 2;
+    const slotWidth = (pageWidthMm - marginMm * 2 - gap) / 2;
+    const slotHeight = (pageHeightMm - marginMm * 2 - gap) / 2;
 
-    for (let i = 0; i < processedCanvases.length; i += 4) {
-      if (i > 0) {
-        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-      }
+    for (let i = 0; i < prepared.length; i += 4) {
+      const page = pdfDoc.addPage([pageW, pageH]);
 
       for (let s = 0; s < 4; s++) {
         const idx = i + s;
-        if (idx >= processedCanvases.length) break;
-
+        if (idx >= prepared.length) break;
         const col = s % 2;
         const row = Math.floor(s / 2);
 
-        const canvas = processedCanvases[idx];
-        const dims = fitIntoBox(canvas.width, canvas.height, slotWidth, slotHeight);
+        const item = prepared[idx];
+        const dims = fitIntoBox(item.width, item.height, slotWidth, slotHeight);
 
         const boxX = marginMm + col * (slotWidth + gap);
         const boxY = marginMm + row * (slotHeight + gap);
 
         const imgX = boxX + (slotWidth - dims.width) / 2;
         const imgY = boxY + (slotHeight - dims.height) / 2;
-
-        pdf.addImage(canvasToDataUrl(canvas, 'image/jpeg', qualityFactor), 'JPEG', imgX, imgY, dims.width, dims.height, undefined, 'FAST');
+        drawTopDownImage(page, item.embedded, imgX, imgY, dims.width, dims.height);
       }
     }
   } else {
-    // Default '1-per-page' or 'full-page'
-    const effMargin = layout === 'full-page' ? Math.min(marginMm, 4) : marginMm;
-    const availW = pageWidth - effMargin * 2;
-    const availH = pageHeight - effMargin * 2;
+    // '1-per-page' or 'full-page'
+    const effMargin = layout === 'full-page' ? Math.min(marginMm, 3) : marginMm;
+    const availW = pageWidthMm - effMargin * 2;
+    const availH = pageHeightMm - effMargin * 2;
 
-    for (let i = 0; i < processedCanvases.length; i++) {
-      if (i > 0) {
-        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-      }
-
-      const canvas = processedCanvases[i];
-      const dims = fitIntoBox(canvas.width, canvas.height, availW, availH);
+    for (let i = 0; i < prepared.length; i++) {
+      const page = pdfDoc.addPage([pageW, pageH]);
+      const item = prepared[i];
+      const dims = fitIntoBox(item.width, item.height, availW, availH);
       const x = effMargin + (availW - dims.width) / 2;
       const y = effMargin + (availH - dims.height) / 2;
-
-      pdf.addImage(canvasToDataUrl(canvas, 'image/jpeg', qualityFactor), 'JPEG', x, y, dims.width, dims.height, undefined, 'FAST');
+      drawTopDownImage(page, item.embedded, x, y, dims.width, dims.height);
     }
   }
 
-  const totalPages = pdf.getNumberOfPages();
-  const blob = pdf.output('blob');
-  const dataUrl = pdf.output('datauristring');
+  const pdfBytes = await pdfDoc.save();
+  const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+  const dataUrl = await blobToDataUrl(blob);
 
   return {
-    pdf,
+    pdf: pdfDoc,
     blob,
     dataUrl,
-    pageCount: totalPages,
+    pageCount: pdfDoc.getPageCount(),
     fileSizeBytes: blob.size,
     fileSizeFormatted: (blob.size / (1024 * 1024)).toFixed(2) + ' MB'
   };

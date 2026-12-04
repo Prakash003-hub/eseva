@@ -34,7 +34,8 @@ import {
   ChevronRight,
   ZoomIn,
   ZoomOut,
-  Sparkles
+  Sparkles,
+  Camera
 } from 'lucide-react';
 import { 
   calculatePrintPrice, 
@@ -48,10 +49,16 @@ import {
   LAYOUT_OPTIONS 
 } from '../utils/pdfGenerator';
 import { 
-  renderProcessedImage, 
   createDefaultEditState, 
-  canvasToDataUrl 
+  analyzeDocumentImage 
 } from '../utils/imageEditor';
+import {
+  saveScannerWorkspace,
+  loadScannerWorkspace,
+  clearScannerWorkspace
+} from '../utils/scannerStorage';
+import UltraImageEditor from '../components/print/UltraImageEditor';
+import CameraScannerModal from '../components/print/CameraScannerModal';
 
 export default function PrintPortal({ currentUser, onLoginTrigger, systemSettings }) {
   // Navigation / Step state: 'home' | 'upload' | 'editor' | 'layout' | 'preview' | 'setup' | 'payment' | 'success' | 'tracker'
@@ -59,21 +66,57 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
 
   // Uploaded items state
   const [uploadMode, setUploadMode] = useState(null); // 'images' | 'pdf'
-  const [imageItems, setImageItems] = useState([]); // [{ id, file, name, size, previewUrl, editState }]
+  const [imageItems, setImageItems] = useState([]); // [{ id, file, originalBlob, name, size, width, height, previewUrl, originalUrl, editState, analysis }]
   const [uploadedPdf, setUploadedPdf] = useState(null); // { file, name, size, dataUrl, pageCount }
-  const [selectedImageIds, setSelectedImageIds] = useState(new Set());
-
-  // Editing modal state
-  const [editingItem, setEditingItem] = useState(null);
-  const [tempEditState, setTempEditState] = useState(null);
-  const [previewCanvasUrl, setPreviewCanvasUrl] = useState('');
-  const [isProcessingEdit, setIsProcessingEdit] = useState(false);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [autosaveStatus, setAutosaveStatus] = useState('Saved locally');
+  const [savedSessionData, setSavedSessionData] = useState(null);
+  const autosaveTimerRef = useRef(null);
 
   // Layout configuration state
   const [selectedLayout, setSelectedLayout] = useState('1-per-page');
   const [orientation, setOrientation] = useState('portrait');
   const [marginMm, setMarginMm] = useState(10);
   const [qualityMode, setQualityMode] = useState('high');
+
+  // Restore any unfinished scanner workspace from IndexedDB
+  useEffect(() => {
+    let cancelled = false;
+    loadScannerWorkspace().then((res) => {
+      if (!cancelled && res?.pages?.length > 0) {
+        setSavedSessionData(res);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced IndexedDB autosave whenever pages or layout settings change
+  useEffect(() => {
+    if (uploadMode !== 'images') return;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+
+    if (imageItems.length === 0) {
+      clearScannerWorkspace();
+      return;
+    }
+
+    setAutosaveStatus('Saving...');
+    autosaveTimerRef.current = setTimeout(async () => {
+      const ok = await saveScannerWorkspace(imageItems, {
+        selectedLayout,
+        orientation,
+        marginMm,
+        qualityMode
+      });
+      setAutosaveStatus(ok ? 'Autosaved to device' : 'Session active');
+    }, 450);
+
+    return () => {
+      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    };
+  }, [imageItems, uploadMode, selectedLayout, orientation, marginMm, qualityMode]);
 
   // Generated PDF state
   const [generatedPdf, setGeneratedPdf] = useState(null); // { blob, dataUrl, pageCount, fileSizeFormatted }
@@ -170,7 +213,7 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
     return pageCount && pageCount > 0 ? pageCount : 1;
   };
 
-  const processSelectedFiles = async (files) => {
+  const processSelectedFiles = async (files, sourceType = 'gallery') => {
     if (!files || files.length === 0) return;
 
     const pdfFiles = files.filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
@@ -196,121 +239,88 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
       };
       reader.readAsDataURL(pdf);
     } else if (imgFiles.length > 0) {
-      // Image Mode
-      const newItems = imgFiles.map((file, idx) => ({
-        id: 'img_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7) + '_' + idx,
-        file,
-        name: file.name,
-        size: (file.size / 1024).toFixed(1) + ' KB',
-        previewUrl: URL.createObjectURL(file),
-        editState: createDefaultEditState()
-      }));
+      // Image / Scan Mode — preserve original Blobs intact + analyze edges, perspective, blur & quality
+      const newItems = imgFiles.map((file, idx) => {
+        const objUrl = URL.createObjectURL(file);
+        return {
+          id: 'img_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7) + '_' + idx,
+          file,
+          originalBlob: file,
+          name: file.name,
+          size: (file.size / 1024).toFixed(1) + ' KB',
+          width: 0,
+          height: 0,
+          sourceType,
+          previewUrl: objUrl,
+          originalUrl: objUrl,
+          editState: createDefaultEditState(),
+          analysis: null
+        };
+      });
 
       setImageItems(prev => [...prev, ...newItems]);
       setUploadMode('images');
       setCurrentStep('editor');
+
+      // Run background Web Worker + OpenCV CV inspection on each new page
+      newItems.forEach(async (item) => {
+        try {
+          const analysis = await analyzeDocumentImage(item.originalUrl);
+          setImageItems((prev) =>
+            prev.map((p) =>
+              p.id === item.id
+                ? {
+                    ...p,
+                    width: analysis.origWidth || p.width,
+                    height: analysis.origHeight || p.height,
+                    analysis
+                  }
+                : p
+            )
+          );
+        } catch (err) {
+          console.warn('[CV Analysis Skipped]:', err);
+        }
+      });
     }
   };
 
   const handleFilesSelected = (e) => {
     const files = Array.from(e.target.files || []);
-    processSelectedFiles(files);
+    e.target.value = '';
+    processSelectedFiles(files, 'gallery');
   };
 
   const handleFileDrop = (e) => {
     e.preventDefault();
     e.stopPropagation();
     if (e.dataTransfer && e.dataTransfer.files) {
-      processSelectedFiles(Array.from(e.dataTransfer.files));
+      processSelectedFiles(Array.from(e.dataTransfer.files), 'gallery');
     }
   };
 
-  // --- IMAGE EDITOR ACTIONS ---
-  const handleOpenEditor = async (item) => {
-    setEditingItem(item);
-    setTempEditState({ ...item.editState });
-    setIsProcessingEdit(true);
-    try {
-      const canvas = await renderProcessedImage(item.previewUrl, item.editState);
-      setPreviewCanvasUrl(canvasToDataUrl(canvas, 'image/jpeg', 0.85));
-    } finally {
-      setIsProcessingEdit(false);
+  const handlePagesUpdated = (nextPages) => {
+    setImageItems(nextPages);
+    setGeneratedPdf(null);
+    if (nextPages.length === 0) {
+      clearScannerWorkspace();
+      setCurrentStep('home');
     }
   };
 
-  const handleUpdateTempEdit = async (updates) => {
-    if (!editingItem) return;
-    const newState = { ...tempEditState, ...updates };
-    setTempEditState(newState);
-    setIsProcessingEdit(true);
-    try {
-      const canvas = await renderProcessedImage(editingItem.previewUrl, newState);
-      setPreviewCanvasUrl(canvasToDataUrl(canvas, 'image/jpeg', 0.85));
-    } finally {
-      setIsProcessingEdit(false);
+  const handleResumeSavedSession = () => {
+    if (!savedSessionData?.pages?.length) return;
+    setImageItems(savedSessionData.pages);
+    if (savedSessionData.layoutSettings) {
+      const ls = savedSessionData.layoutSettings;
+      if (ls.selectedLayout) setSelectedLayout(ls.selectedLayout);
+      if (ls.orientation) setOrientation(ls.orientation);
+      if (ls.marginMm !== undefined) setMarginMm(ls.marginMm);
+      if (ls.qualityMode) setQualityMode(ls.qualityMode);
     }
-  };
-
-  const handleSaveEdit = () => {
-    if (!editingItem) return;
-    setImageItems(prev => prev.map(item => {
-      if (item.id === editingItem.id) {
-        return { ...item, editState: tempEditState };
-      }
-      return item;
-    }));
-    setEditingItem(null);
-    setTempEditState(null);
-  };
-
-  const handleReorderImage = (fromIdx, toIdx) => {
-    if (toIdx < 0 || toIdx >= imageItems.length) return;
-    const updated = [...imageItems];
-    const [moved] = updated.splice(fromIdx, 1);
-    updated.splice(toIdx, 0, moved);
-    setImageItems(updated);
-  };
-
-  const handleDeleteImage = (id) => {
-    setImageItems(prev => prev.filter(item => item.id !== id));
-    setSelectedImageIds(prev => {
-      const copy = new Set(prev);
-      copy.delete(id);
-      return copy;
-    });
-  };
-
-  const handleBatchRotate = (degrees) => {
-    if (selectedImageIds.size === 0) return;
-    setImageItems(prev => prev.map(item => {
-      if (selectedImageIds.has(item.id)) {
-        const curr = item.editState.rotation || 0;
-        return {
-          ...item,
-          editState: { ...item.editState, rotation: (curr + degrees + 360) % 360 }
-        };
-      }
-      return item;
-    }));
-  };
-
-  const handleBatchFilter = (filterName) => {
-    if (selectedImageIds.size === 0) return;
-    setImageItems(prev => prev.map(item => {
-      if (selectedImageIds.has(item.id)) {
-        return {
-          ...item,
-          editState: { ...item.editState, filter: filterName }
-        };
-      }
-      return item;
-    }));
-  };
-
-  const handleBatchDelete = () => {
-    if (selectedImageIds.size === 0) return;
-    setImageItems(prev => prev.filter(item => !selectedImageIds.has(item.id)));
-    setSelectedImageIds(new Set());
+    setUploadMode('images');
+    setSavedSessionData(null);
+    setCurrentStep('editor');
   };
 
   // --- PDF GENERATION ---
@@ -411,6 +421,7 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
               orderPayload.razorpayPaymentId = response.razorpay_payment_id;
               orderPayload.razorpayOrderId = response.razorpay_order_id;
               const res = await submitPrintOrder(orderPayload);
+              await clearScannerWorkspace();
               setCompletedOrder(res.order);
               setCurrentStep('success');
               setIsSubmittingOrder(false);
@@ -432,6 +443,7 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
 
     // Direct Cash Payment or fallback submission
     const res = await submitPrintOrder(orderPayload);
+    await clearScannerWorkspace();
     setCompletedOrder(res.order);
     setCurrentStep('success');
     setIsSubmittingOrder(false);
@@ -607,12 +619,74 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
                     style={{ display: 'none' }}
                   />
                 </label>
+
+                <button
+                  type="button"
+                  onClick={() => setIsCameraOpen(true)}
+                  style={{
+                    background: 'rgba(15, 23, 42, 0.3)',
+                    color: '#ffffff',
+                    border: '1.5px solid rgba(255,255,255,0.45)',
+                    fontWeight: '800',
+                    padding: '12px 20px',
+                    borderRadius: '12px',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '0.9rem',
+                    backdropFilter: 'blur(6px)'
+                  }}
+                >
+                  <Camera size={18} /> Scan with Camera
+                </button>
               </div>
             </div>
           </div>
 
+          {/* Autosaved IndexedDB Scan Session Recovery Banner */}
+          {savedSessionData?.pages?.length > 0 && (
+            <div
+              style={{
+                background: '#ecfdf5',
+                border: '1.5px solid #86efac',
+                borderRadius: '14px',
+                padding: '12px 16px',
+                marginBottom: '18px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '10px'
+              }}
+            >
+              <div style={{ fontSize: '0.84rem', color: '#065f46', fontWeight: 700 }}>
+                Saved scan workspace found ({savedSessionData.pages.length} page{savedSessionData.pages.length > 1 ? 's' : ''})
+              </div>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  onClick={handleResumeSavedSession}
+                  style={{ background: '#10b981', color: '#fff', border: 'none', borderRadius: '8px', padding: '7px 14px', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer' }}
+                >
+                  Resume Editing →
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await clearScannerWorkspace();
+                    setSavedSessionData(null);
+                  }}
+                  style={{ background: '#ffffff', color: '#64748b', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '7px 12px', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Quick Choice Cards */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginBottom: '28px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '16px', marginBottom: '28px' }}>
             {/* Upload PDF Card */}
             <label 
               onDragOver={(e) => e.preventDefault()}
@@ -689,10 +763,10 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
                 <ImageIcon size={28} />
               </div>
               <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#1e293b' }}>
-                Upload & Edit Images
+                Gallery Multi-Select
               </h3>
               <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
-                Photos, passport size photos, ID cards, document photos. Crop & filter before printing.
+                Photos, ID cards, certificates. Auto perspective crop, de-skew & document enhance.
               </p>
               <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#059669' }}>
                 Select Multiple Images →
@@ -705,6 +779,46 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
                 style={{ display: 'none' }}
               />
             </label>
+
+            {/* Continuous Camera Scan Card */}
+            <div
+              onClick={() => setIsCameraOpen(true)}
+              style={{
+                background: '#ffffff',
+                border: '2px dashed #cbd5e1',
+                borderRadius: '16px',
+                padding: '24px',
+                textAlign: 'center',
+                cursor: 'pointer',
+                transition: 'all 0.2s ease',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '12px'
+              }}
+            >
+              <div style={{
+                width: '56px',
+                height: '56px',
+                borderRadius: '14px',
+                background: '#fef3c7',
+                color: '#d97706',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center'
+              }}>
+                <Camera size={28} />
+              </div>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: '800', color: '#1e293b' }}>
+                Camera Document Scan
+              </h3>
+              <p style={{ margin: 0, fontSize: '0.8rem', color: '#64748b' }}>
+                Continuous multi-page camera capture with automatic edge detection & cleanup.
+              </p>
+              <span style={{ fontSize: '0.8rem', fontWeight: '700', color: '#d97706' }}>
+                Open Camera Scanner →
+              </span>
+            </div>
           </div>
 
           {/* Pricing Transparent Guide */}
@@ -734,447 +848,30 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
         </div>
       )}
 
-      {/* 2. ADVANCED MULTI-IMAGE EDITOR GALLERY */}
+      {/* 2. ULTRA IMAGE EDITING – SYMBOL PRINT WORKSPACE */}
       {currentStep === 'editor' && (
-        <div>
-          {/* Top Bar for Editor */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '10px',
-            marginBottom: '16px',
-            background: '#ffffff',
-            padding: '14px 18px',
-            borderRadius: '16px',
-            border: '1.5px solid #e2e8f0'
-          }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>
-                Image Gallery ({imageItems.length} photos)
-              </h3>
-              <p style={{ margin: 0, fontSize: '0.75rem', color: '#64748b' }}>
-                Click any photo to crop or filter. Drag or use arrows to rearrange.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <label style={{
-                background: '#f1f5f9',
-                color: '#334155',
-                padding: '8px 14px',
-                borderRadius: '10px',
-                fontWeight: '700',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}>
-                <Plus size={16} /> Add More
-                <input
-                  type="file"
-                  multiple
-                  accept="image/png,image/jpeg,image/jpg,image/webp"
-                  onChange={handleFilesSelected}
-                  style={{ display: 'none' }}
-                />
-              </label>
-
-              {imageItems.length > 0 && (
-                <button
-                  onClick={() => setCurrentStep('layout')}
-                  style={{
-                    background: '#10b981',
-                    color: '#ffffff',
-                    border: 'none',
-                    padding: '8px 18px',
-                    borderRadius: '10px',
-                    fontWeight: '800',
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)'
-                  }}
-                >
-                  Configure A4 Layout <ArrowRight size={16} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Batch Action Bar if any items selected */}
-          {selectedImageIds.size > 0 && (
-            <div style={{
-              background: '#ecfdf5',
-              border: '1.5px solid #86efac',
-              borderRadius: '12px',
-              padding: '10px 16px',
-              marginBottom: '16px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px'
-            }}>
-              <span style={{ fontSize: '0.82rem', fontWeight: '800', color: '#065f46' }}>
-                {selectedImageIds.size} selected
-              </span>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => handleBatchRotate(90)}
-                  style={{ fontSize: '0.75rem', fontWeight: '700', padding: '6px 10px', borderRadius: '6px', background: '#ffffff', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                >
-                  Rotate 90°
-                </button>
-                <button
-                  onClick={() => handleBatchFilter('grayscale')}
-                  style={{ fontSize: '0.75rem', fontWeight: '700', padding: '6px 10px', borderRadius: '6px', background: '#ffffff', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                >
-                  Grayscale
-                </button>
-                <button
-                  onClick={() => handleBatchFilter('bw')}
-                  style={{ fontSize: '0.75rem', fontWeight: '700', padding: '6px 10px', borderRadius: '6px', background: '#ffffff', border: '1px solid #cbd5e1', cursor: 'pointer' }}
-                >
-                  B&W Doc
-                </button>
-                <button
-                  onClick={handleBatchDelete}
-                  style={{ fontSize: '0.75rem', fontWeight: '700', padding: '6px 10px', borderRadius: '6px', background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', cursor: 'pointer' }}
-                >
-                  Delete Selected
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Grid of Images */}
-          <div style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-            gap: '14px'
-          }}>
-            {imageItems.map((item, idx) => (
-              <div
-                key={item.id}
-                style={{
-                  background: '#ffffff',
-                  borderRadius: '14px',
-                  border: selectedImageIds.has(item.id) ? '2px solid #10b981' : '1.5px solid #e2e8f0',
-                  overflow: 'hidden',
-                  position: 'relative',
-                  boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
-                  display: 'flex',
-                  flexDirection: 'column'
-                }}
-              >
-                {/* Image Number Badge & Checkbox */}
-                <div style={{
-                  position: 'absolute',
-                  top: '8px',
-                  left: '8px',
-                  zIndex: 2,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px'
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={selectedImageIds.has(item.id)}
-                    onChange={(e) => {
-                      const copy = new Set(selectedImageIds);
-                      if (e.target.checked) copy.add(item.id);
-                      else copy.delete(item.id);
-                      setSelectedImageIds(copy);
-                    }}
-                    style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                  />
-                  <span style={{
-                    background: 'rgba(15, 23, 42, 0.75)',
-                    color: 'white',
-                    fontSize: '0.68rem',
-                    fontWeight: '800',
-                    padding: '2px 6px',
-                    borderRadius: '6px'
-                  }}>
-                    #{idx + 1}
-                  </span>
-                </div>
-
-                {/* Thumbnail Display */}
-                <div 
-                  onClick={() => handleOpenEditor(item)}
-                  style={{
-                    height: '140px',
-                    background: '#f8fafc',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    overflow: 'hidden',
-                    padding: '6px'
-                  }}
-                >
-                  <img
-                    src={item.previewUrl}
-                    alt={item.name}
-                    style={{
-                      maxHeight: '100%',
-                      maxWidth: '100%',
-                      objectFit: 'contain',
-                      transform: `rotate(${item.editState?.rotation || 0}deg) scaleX(${item.editState?.flipH ? -1 : 1}) scaleY(${item.editState?.flipV ? -1 : 1})`,
-                      filter: item.editState?.filter === 'grayscale' ? 'grayscale(100%)' : 'none'
-                    }}
-                  />
-                </div>
-
-                {/* Footer Controls */}
-                <div style={{ padding: '8px 10px', background: '#ffffff', borderTop: '1px solid #f1f5f9' }}>
-                  <div style={{ fontSize: '0.72rem', fontWeight: '700', color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {item.name}
-                  </div>
-                  <div style={{ fontSize: '0.65rem', color: '#94a3b8', marginBottom: '6px' }}>
-                    {item.size}
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      <button
-                        disabled={idx === 0}
-                        onClick={() => handleReorderImage(idx, idx - 1)}
-                        title="Move Left"
-                        style={{ padding: '3px 6px', fontSize: '0.7rem', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: idx === 0 ? 'not-allowed' : 'pointer' }}
-                      >
-                        ←
-                      </button>
-                      <button
-                        disabled={idx === imageItems.length - 1}
-                        onClick={() => handleReorderImage(idx, idx + 1)}
-                        title="Move Right"
-                        style={{ padding: '3px 6px', fontSize: '0.7rem', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: idx === imageItems.length - 1 ? 'not-allowed' : 'pointer' }}
-                      >
-                        →
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '4px' }}>
-                      <button
-                        onClick={() => handleOpenEditor(item)}
-                        title="Edit Image"
-                        style={{ padding: '4px 8px', fontSize: '0.7rem', borderRadius: '4px', border: '1px solid #10b981', background: '#ecfdf5', color: '#047857', fontWeight: '700', cursor: 'pointer' }}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => handleDeleteImage(item.id)}
-                        title="Delete"
-                        style={{ padding: '4px', borderRadius: '4px', border: '1px solid #fecaca', background: '#fef2f2', color: '#ef4444', cursor: 'pointer' }}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        <UltraImageEditor
+          pages={imageItems}
+          onPagesChange={handlePagesUpdated}
+          onOpenCamera={() => setIsCameraOpen(true)}
+          onAddGalleryFiles={(files) => processSelectedFiles(files, 'gallery')}
+          onOpenLayout={() => setCurrentStep('layout')}
+          onGenerateAndContinue={handleGeneratePdf}
+          isGeneratingPdf={isGeneratingPdf}
+          autosaveStatus={autosaveStatus}
+          layoutLabel={`${LAYOUT_OPTIONS.find(o => o.id === selectedLayout)?.name || '1 per page'} • ${orientation}`}
+        />
       )}
 
-      {/* INDIVIDUAL IMAGE EDITOR MODAL */}
-      {editingItem && tempEditState && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(15, 23, 42, 0.75)',
-          backdropFilter: 'blur(6px)',
-          zIndex: 100000,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '16px'
-        }}>
-          <div style={{
-            background: '#ffffff',
-            borderRadius: '20px',
-            maxWidth: '650px',
-            width: '100%',
-            maxHeight: '90vh',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-            boxShadow: '0 20px 40px rgba(0,0,0,0.3)'
-          }}>
-            {/* Modal Header */}
-            <div style={{
-              padding: '14px 20px',
-              borderBottom: '1px solid #e2e8f0',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: '800', color: '#0f172a' }}>
-                  Edit Image: {editingItem.name}
-                </h3>
-                <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                  Non-destructive crop, rotate and filters
-                </span>
-              </div>
-              <button
-                onClick={() => setEditingItem(null)}
-                style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: '#64748b' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Modal Body: Live Canvas Preview */}
-            <div style={{
-              flex: 1,
-              background: '#0f172a',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '16px',
-              minHeight: '260px',
-              position: 'relative',
-              overflow: 'hidden'
-            }}>
-              {previewCanvasUrl ? (
-                <img
-                  src={previewCanvasUrl}
-                  alt="Processed preview"
-                  style={{
-                    maxHeight: '280px',
-                    maxWidth: '100%',
-                    objectFit: 'contain',
-                    boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
-                    borderRadius: '6px'
-                  }}
-                />
-              ) : (
-                <span style={{ color: 'white' }}>Rendering preview...</span>
-              )}
-            </div>
-
-            {/* Modal Controls Toolbar */}
-            <div style={{ padding: '16px 20px', background: '#f8fafc', borderTop: '1px solid #e2e8f0' }}>
-              {/* Rotation & Flip */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#475569', minWidth: '70px' }}>Geometry:</span>
-                <button
-                  onClick={() => handleUpdateTempEdit({ rotation: ((tempEditState.rotation || 0) - 90 + 360) % 360 })}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '700' }}
-                >
-                  <RotateCcw size={14} /> Left 90°
-                </button>
-                <button
-                  onClick={() => handleUpdateTempEdit({ rotation: ((tempEditState.rotation || 0) + 90) % 360 })}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '700' }}
-                >
-                  <RotateCw size={14} /> Right 90°
-                </button>
-                <button
-                  onClick={() => handleUpdateTempEdit({ flipH: !tempEditState.flipH })}
-                  style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '700' }}
-                >
-                  Flip Horizontal
-                </button>
-                <button
-                  onClick={() => handleUpdateTempEdit({ flipV: !tempEditState.flipV })}
-                  style={{ padding: '6px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '700' }}
-                >
-                  Flip Vertical
-                </button>
-              </div>
-
-              {/* Filters */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.75rem', fontWeight: '800', color: '#475569', minWidth: '70px' }}>Filter:</span>
-                {[
-                  { id: 'none', label: 'Original' },
-                  { id: 'grayscale', label: 'Grayscale' },
-                  { id: 'bw', label: 'B&W Document' },
-                  { id: 'auto', label: 'Auto Enhance' }
-                ].map(f => (
-                  <button
-                    key={f.id}
-                    onClick={() => handleUpdateTempEdit({ filter: f.id })}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      border: tempEditState.filter === f.id ? '1.5px solid #10b981' : '1px solid #cbd5e1',
-                      background: tempEditState.filter === f.id ? '#ecfdf5' : '#ffffff',
-                      color: tempEditState.filter === f.id ? '#047857' : '#334155',
-                      cursor: 'pointer',
-                      fontSize: '0.75rem',
-                      fontWeight: '700'
-                    }}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Sliders: Brightness & Contrast */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '14px' }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>
-                    <span>Brightness</span>
-                    <span>{tempEditState.brightness}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="50"
-                    max="180"
-                    value={tempEditState.brightness}
-                    onChange={(e) => handleUpdateTempEdit({ brightness: parseInt(e.target.value, 10) })}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', fontWeight: '700', color: '#475569' }}>
-                    <span>Contrast</span>
-                    <span>{tempEditState.contrast}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="50"
-                    max="180"
-                    value={tempEditState.contrast}
-                    onChange={(e) => handleUpdateTempEdit({ contrast: parseInt(e.target.value, 10) })}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-              </div>
-
-              {/* Footer Save / Cancel */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  onClick={() => setEditingItem(null)}
-                  style={{ padding: '8px 16px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontWeight: '700', fontSize: '0.8rem' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleSaveEdit}
-                  style={{ padding: '8px 20px', borderRadius: '10px', border: 'none', background: '#10b981', color: 'white', cursor: 'pointer', fontWeight: '800', fontSize: '0.8rem', boxShadow: '0 4px 10px rgba(16, 185, 129, 0.3)' }}
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* CAMERA DOCUMENT SCANNER MODAL */}
+      <CameraScannerModal
+        isOpen={isCameraOpen}
+        onClose={() => setIsCameraOpen(false)}
+        onConfirmCaptures={(files) => {
+          setIsCameraOpen(false);
+          processSelectedFiles(files, 'camera');
+        }}
+      />
 
       {/* 3. A4 LAYOUT CONFIGURATION */}
       {currentStep === 'layout' && (
@@ -1276,6 +973,36 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
                 ))}
               </div>
             </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: '800', color: '#334155', marginBottom: '6px' }}>
+                Page Margins:
+              </label>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                {[
+                  { val: 4, label: 'Narrow (4mm)' },
+                  { val: 10, label: 'Standard (10mm)' },
+                  { val: 16, label: 'Wide (16mm)' }
+                ].map(m => (
+                  <button
+                    key={m.val}
+                    onClick={() => setMarginMm(m.val)}
+                    style={{
+                      flex: 1,
+                      padding: '8px 6px',
+                      borderRadius: '8px',
+                      border: marginMm === m.val ? '1.5px solid #10b981' : '1px solid #cbd5e1',
+                      background: marginMm === m.val ? '#ffffff' : '#f1f5f9',
+                      fontWeight: '700',
+                      fontSize: '0.75rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
@@ -1312,18 +1039,26 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
                 A4 Document Ready
               </h3>
               <p style={{ margin: 0, fontSize: '0.75rem', color: '#64748b' }}>
-                Total: {totalDocumentPages} pages • Standard ISO A4 (210 × 297 mm)
+                Total: {totalDocumentPages} pages • {(uploadedPdf?.size || generatedPdf?.fileSizeFormatted || 'Ready')} • Standard ISO A4 (210 × 297 mm)
               </p>
             </div>
 
-            <div style={{ display: 'flex', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               {uploadMode === 'images' && (
-                <button
-                  onClick={() => setCurrentStep('layout')}
-                  style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
-                >
-                  Adjust Layout
-                </button>
+                <>
+                  <button
+                    onClick={() => setCurrentStep('editor')}
+                    style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
+                  >
+                    ← Back to Scanner
+                  </button>
+                  <button
+                    onClick={() => setCurrentStep('layout')}
+                    style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', cursor: 'pointer', fontSize: '0.78rem', fontWeight: '700' }}
+                  >
+                    Adjust Layout
+                  </button>
+                </>
               )}
               <button
                 onClick={() => setCurrentStep('setup')}
@@ -1341,7 +1076,7 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
                   gap: '6px'
                 }}
               >
-                Continue to Print Setup <ArrowRight size={16} />
+                Complete &amp; Continue <ArrowRight size={16} />
               </button>
             </div>
           </div>

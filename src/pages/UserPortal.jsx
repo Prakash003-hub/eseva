@@ -57,7 +57,9 @@ import {
   Layers,
   Grid,
   Tag,
-  Info
+  Info,
+  Camera,
+  Plus
 } from 'lucide-react';
 import PWAInstaller from '../components/PWAInstaller';
 
@@ -93,6 +95,17 @@ const normalizeCustomDocs = (docs) => {
     }
     return d;
   }).filter(Boolean);
+};
+
+const hasFormDocuments = (form) => {
+  if (!form) return false;
+  const reqDocs = normalizeRequiredDocs(safeJsonParse(form.required_docs, [])).filter(
+    d => d && String(d.id || '').trim() !== ''
+  );
+  const custDocs = normalizeCustomDocs(safeJsonParse(form.custom_docs, [])).filter(
+    d => d && String(d.label || '').trim() !== ''
+  );
+  return reqDocs.length > 0 || custDocs.length > 0;
 };
 
 const getGoogleDriveId = (url) => {
@@ -1761,13 +1774,17 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
     }
   };
 
-  // Proceed from Step 3 (Preview) to Step 4 (Upload Docs)
-  const handleProceedToUploads = () => {
+  // Proceed from Step 3 (Preview) to Step 4 (Upload Docs) or direct Submit if form has no documents
+  const handleProceedToUploads = async () => {
     if (!agreeCheckbox) {
       alert('Please check the terms and conditions checkbox to proceed.');
       return;
     }
     saveStepDraft(selectedForm, formData, 3);
+    if (!hasFormDocuments(selectedForm)) {
+      await handleFinalWizardSubmit(true);
+      return;
+    }
     setWizardStep(4);
   };
 
@@ -1947,204 +1964,238 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
     const isUploaded = uploadStatus === 'uploaded';
     const freshlyUploaded = uploadedUrls[docKeyOrLabel];
 
+    const slotIndices = maxFiles === 1 ? [1] : maxFiles === 2 ? [1, 2] : [1, 2, 3];
+    const getSlotLabel = (idx) => {
+      if (maxFiles === 1) return 'File';
+      if (idx === 1) return 'Front Side';
+      if (idx === 2) return 'Back Side';
+      return 'Additional Side';
+    };
+
+    const handleClearSlot = (slotIdx) => {
+      setUploadedUrls(prev => {
+        const current = prev[docKeyOrLabel];
+        if (!current) return prev;
+        const next = { ...current };
+        delete next[`url${slotIdx}`];
+        delete next[`name${slotIdx}`];
+        const hasAny = Boolean(next.url1 || next.url2 || next.url3);
+        const copy = { ...prev };
+        if (!hasAny) {
+          delete copy[docKeyOrLabel];
+        } else {
+          copy[docKeyOrLabel] = next;
+        }
+        return copy;
+      });
+      setUploadStatuses(prev => {
+        const current = uploadedUrls[docKeyOrLabel] || {};
+        const remaining = { ...current };
+        delete remaining[`url${slotIdx}`];
+        const hasAny = Boolean(remaining.url1 || remaining.url2 || remaining.url3);
+        const copy = { ...prev };
+        if (!hasAny) delete copy[docKeyOrLabel];
+        else copy[docKeyOrLabel] = 'partial';
+        return copy;
+      });
+    };
+
     return (
-      <div key={docKeyOrLabel} className="document-upload-zone" style={{ padding: '14px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#f8fafc', marginBottom: '16px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '0.85rem', fontWeight: 'bold', color: '#1e293b', textTransform: 'capitalize' }}>
+      <div
+        key={docKeyOrLabel}
+        className="document-upload-zone"
+        style={{
+          padding: '14px',
+          borderRadius: '14px',
+          border: isUploaded ? '1.5px solid #a7f3d0' : '1px solid #e2e8f0',
+          background: '#ffffff',
+          marginBottom: '14px',
+          boxShadow: '0 1px 4px rgba(15, 23, 42, 0.03)'
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px' }}>
+          <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1e293b', textTransform: 'capitalize' }}>
             {STANDARD_FIELDS[docKeyOrLabel]?.label || docKeyOrLabel} <span style={{ color: 'var(--error)' }}>*</span>
           </span>
           {isUploaded && (
-            <span style={{ color: '#10b981', fontSize: '0.75rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <CheckCircle size={14} /> Uploaded
+            <span style={{ color: '#047857', background: '#ecfdf5', padding: '2px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <CheckCircle size={12} /> Uploaded
             </span>
           )}
         </div>
 
-        {isUploaded && freshlyUploaded ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px', background: '#f0fdf4', border: '1px solid #10b981', borderRadius: '6px' }}>
-            <div style={{ fontSize: '0.8rem', color: '#166534', fontWeight: '600', flex: 1, marginRight: '8px', wordBreak: 'break-all' }}>
-              {maxFiles === 1
-                ? freshlyUploaded.name1
-                : maxFiles === 2
-                  ? `${freshlyUploaded.name1} & ${freshlyUploaded.name2}`
-                  : `${freshlyUploaded.name1}, ${freshlyUploaded.name2} & ${freshlyUploaded.name3}`
-              }
-            </div>
-            <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
-              <a
-                href={getImageUrl(freshlyUploaded.url1)}
-                target="_blank"
-                rel="noreferrer"
-                className="premium-btn premium-btn-secondary"
-                style={{ padding: '4px 10px', fontSize: '0.75rem', textDecoration: 'none' }}
-              >
-                {maxFiles === 1 ? 'View' : 'View Front'}
-              </a>
-              {maxFiles >= 2 && freshlyUploaded.url2 && (
-                <a
-                  href={getImageUrl(freshlyUploaded.url2)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="premium-btn premium-btn-secondary"
-                  style={{ padding: '4px 10px', fontSize: '0.75rem', textDecoration: 'none' }}
-                >
-                  View Back
-                </a>
-              )}
-              {maxFiles >= 3 && freshlyUploaded.url3 && (
-                <a
-                  href={getImageUrl(freshlyUploaded.url3)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="premium-btn premium-btn-secondary"
-                  style={{ padding: '4px 10px', fontSize: '0.75rem', textDecoration: 'none' }}
-                >
-                  View Part 3
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setUploadedUrls(prev => {
-                    const copy = { ...prev };
-                    delete copy[docKeyOrLabel];
-                    return copy;
-                  });
-                  setUploadStatuses(prev => {
-                    const copy = { ...prev };
-                    delete copy[docKeyOrLabel];
-                    return copy;
-                  });
-                }}
-                className="premium-btn premium-btn-danger"
-                style={{ padding: '4px 10px', fontSize: '0.75rem', border: 'none', cursor: 'pointer' }}
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              {/* Input 1 */}
-              <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                    {maxFiles === 1 ? 'File:' : 'Front Side:'}
-                  </span>
-                  {freshlyUploaded?.url1 && (
-                    <span style={{ color: '#10b981', fontSize: '0.65rem', fontWeight: 'bold' }}>✓ Uploaded</span>
-                  )}
-                </div>
-                {uploadStatus === 'uploading_1' ? (
-                  <div style={{ padding: '8px', background: '#e0f2fe', color: '#0369a1', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', border: '1px solid #0369a1' }}>
-                    <div className="spinner" style={{ width: '12px', height: '12px', border: '2px solid #0369a1', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                    <span>Uploading...</span>
-                  </div>
-                ) : (
-                  <label className="premium-btn premium-btn-secondary" style={{
-                    padding: '8px',
-                    fontSize: '0.75rem',
+        {/* Camera + Plus Portrait Upload Slots */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+          {slotIndices.map((slotIdx) => {
+            const slotUrl = freshlyUploaded?.[`url${slotIdx}`] || '';
+            const slotName = freshlyUploaded?.[`name${slotIdx}`] || '';
+            const isSlotUploading = uploadStatus === `uploading_${slotIdx}`;
+            const isPdfFile = Boolean(slotUrl && (checkIfPdf(slotUrl) || (slotName || '').toLowerCase().endsWith('.pdf')));
+            const acceptTypes = slotIdx === 1 && maxFiles === 1 && !['photo', 'signature'].includes(docKeyOrLabel)
+              ? 'application/pdf,image/*'
+              : 'image/*';
+
+            return (
+              <div key={slotIdx} style={{ display: 'flex', flexDirection: 'column', gap: '6px', width: '118px' }}>
+                <label
+                  style={{
+                    position: 'relative',
+                    width: '118px',
+                    height: '146px',
+                    borderRadius: '14px',
+                    background: slotUrl ? '#ffffff' : '#f5f6f8',
+                    border: slotUrl ? '1.5px solid #10b981' : '1px solid #eceef2',
+                    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
                     display: 'flex',
-                    gap: '4px',
+                    flexDirection: 'column',
+                    alignItems: 'center',
                     justifyContent: 'center',
-                    cursor: 'pointer',
-                    background: freshlyUploaded?.url1 ? '#f0fdf4' : 'white',
-                    border: freshlyUploaded?.url1 ? '1px solid #10b981' : '1px dashed var(--primary)',
-                    color: freshlyUploaded?.url1 ? '#166534' : 'inherit'
-                  }}>
-                    <Upload size={14} style={{ color: freshlyUploaded?.url1 ? '#10b981' : 'var(--primary)' }} />
-                    <span>{freshlyUploaded?.url1 ? 'Replace File' : 'Upload File'}</span>
-                    <input
-                      type="file"
-                      accept={maxFiles === 1 && !['photo', 'signature'].includes(docKeyOrLabel) ? 'application/pdf,image/*' : 'image/*'}
-                      onChange={(e) => handleImmediateUpload(docKeyOrLabel, maxFiles, 1, e.target.files[0])}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-                )}
+                    overflow: 'hidden',
+                    cursor: isSlotUploading ? 'wait' : 'pointer',
+                    transition: 'transform 0.15s ease, box-shadow 0.15s ease'
+                  }}
+                >
+                  <input
+                    type="file"
+                    accept={acceptTypes}
+                    disabled={isSlotUploading}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) handleImmediateUpload(docKeyOrLabel, maxFiles, slotIdx, file);
+                    }}
+                    style={{ display: 'none' }}
+                  />
+
+                  {isSlotUploading ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', color: '#0369a1' }}>
+                      <div style={{ width: '22px', height: '22px', border: '2.5px solid #0369a1', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Uploading...</span>
+                    </div>
+                  ) : slotUrl ? (
+                    <>
+                      {isPdfFile ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '6px', padding: '10px', textAlign: 'center', width: '100%', height: '100%', background: '#fef2f2' }}>
+                          <FileText size={28} style={{ color: '#dc2626' }} />
+                          <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#334155', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                            {slotName || 'PDF Document'}
+                          </span>
+                        </div>
+                      ) : (
+                        <img
+                          src={getImageUrl(slotUrl)}
+                          alt={getSlotLabel(slotIdx)}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        />
+                      )}
+
+                      {/* Top-left View Link */}
+                      <a
+                        href={getImageUrl(slotUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Preview file"
+                        style={{
+                          position: 'absolute',
+                          top: '7px',
+                          left: '7px',
+                          background: 'rgba(15, 23, 42, 0.72)',
+                          color: '#ffffff',
+                          borderRadius: '999px',
+                          width: '24px',
+                          height: '24px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          textDecoration: 'none'
+                        }}
+                      >
+                        <Eye size={13} />
+                      </a>
+
+                      {/* Top-right Remove Button */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleClearSlot(slotIdx);
+                        }}
+                        title="Remove file"
+                        style={{
+                          position: 'absolute',
+                          top: '7px',
+                          right: '7px',
+                          background: 'rgba(239, 68, 68, 0.9)',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '50%',
+                          width: '22px',
+                          height: '22px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          cursor: 'pointer',
+                          padding: 0
+                        }}
+                      >
+                        <X size={12} />
+                      </button>
+
+                      {/* Bottom-right White Circular + Replace Badge */}
+                      <span
+                        title="Replace file"
+                        style={{
+                          position: 'absolute',
+                          right: '8px',
+                          bottom: '8px',
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.18)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#111827'
+                        }}
+                      >
+                        <Plus size={14} strokeWidth={2.5} />
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera size={26} strokeWidth={1.8} style={{ color: '#6b7280' }} />
+                      <span
+                        style={{
+                          position: 'absolute',
+                          right: '8px',
+                          bottom: '8px',
+                          width: '24px',
+                          height: '24px',
+                          borderRadius: '50%',
+                          background: '#ffffff',
+                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.14)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#111827'
+                        }}
+                      >
+                        <Plus size={14} strokeWidth={2.5} />
+                      </span>
+                    </>
+                  )}
+                </label>
+
+                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: slotUrl ? '#047857' : '#64748b', textAlign: 'center' }}>
+                  {getSlotLabel(slotIdx)} {slotUrl ? '✓' : ''}
+                </span>
               </div>
-
-              {/* Input 2 */}
-              {maxFiles >= 2 && (
-                <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Back Side:</span>
-                    {freshlyUploaded?.url2 && (
-                      <span style={{ color: '#10b981', fontSize: '0.65rem', fontWeight: 'bold' }}>✓ Uploaded</span>
-                    )}
-                  </div>
-                  {uploadStatus === 'uploading_2' ? (
-                    <div style={{ padding: '8px', background: '#e0f2fe', color: '#0369a1', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', border: '1px solid #0369a1' }}>
-                      <div className="spinner" style={{ width: '12px', height: '12px', border: '2px solid #0369a1', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                      <span>Uploading...</span>
-                    </div>
-                  ) : (
-                    <label className="premium-btn premium-btn-secondary" style={{
-                      padding: '8px',
-                      fontSize: '0.75rem',
-                      display: 'flex',
-                      gap: '4px',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      background: freshlyUploaded?.url2 ? '#f0fdf4' : 'white',
-                      border: freshlyUploaded?.url2 ? '1px solid #10b981' : '1px dashed var(--primary)',
-                      color: freshlyUploaded?.url2 ? '#166534' : 'inherit'
-                    }}>
-                      <Upload size={14} style={{ color: freshlyUploaded?.url2 ? '#10b981' : 'var(--primary)' }} />
-                      <span>{freshlyUploaded?.url2 ? 'Replace Back' : 'Upload Back'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleImmediateUpload(docKeyOrLabel, maxFiles, 2, e.target.files[0])}
-                        style={{ display: 'none' }}
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
-
-              {/* Input 3 */}
-              {maxFiles >= 3 && (
-                <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Additional Side:</span>
-                    {freshlyUploaded?.url3 && (
-                      <span style={{ color: '#10b981', fontSize: '0.65rem', fontWeight: 'bold' }}>✓ Uploaded</span>
-                    )}
-                  </div>
-                  {uploadStatus === 'uploading_3' ? (
-                    <div style={{ padding: '8px', background: '#e0f2fe', color: '#0369a1', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', border: '1px solid #0369a1' }}>
-                      <div className="spinner" style={{ width: '12px', height: '12px', border: '2px solid #0369a1', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></div>
-                      <span>Uploading...</span>
-                    </div>
-                  ) : (
-                    <label className="premium-btn premium-btn-secondary" style={{
-                      padding: '8px',
-                      fontSize: '0.75rem',
-                      display: 'flex',
-                      gap: '4px',
-                      justifyContent: 'center',
-                      cursor: 'pointer',
-                      background: freshlyUploaded?.url3 ? '#f0fdf4' : 'white',
-                      border: freshlyUploaded?.url3 ? '1px solid #10b981' : '1px dashed var(--primary)',
-                      color: freshlyUploaded?.url3 ? '#166534' : 'inherit'
-                    }}>
-                      <Upload size={14} style={{ color: freshlyUploaded?.url3 ? '#10b981' : 'var(--primary)' }} />
-                      <span>{freshlyUploaded?.url3 ? 'Replace Extra' : 'Upload Extra'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => handleImmediateUpload(docKeyOrLabel, maxFiles, 3, e.target.files[0])}
-                        style={{ display: 'none' }}
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -2972,9 +3023,8 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                           {/* Applications Grid under this Category */}
                           <div className="desktop-grid-2">
                             {group.items.map((form, formIdx) => {
-                              const fieldsCount = safeJsonParse(form.required_fields, []).length;
-                              const docsCount = safeJsonParse(form.required_docs, []).length;
-                              const isAutoUpcoming = fieldsCount === 0 && docsCount === 0;
+                              const fieldsCount = safeJsonParse(form.required_fields, []).length + safeJsonParse(form.fields, []).length;
+                              const isAutoUpcoming = fieldsCount === 0 && !hasFormDocuments(form);
                               const isManualComingSoon = form.coming_soon === true || String(form.coming_soon).toLowerCase() === 'true';
                               const isUpcoming = isAutoUpcoming;
                               const showUpcomingLabel = isAutoUpcoming || isManualComingSoon;
@@ -3064,8 +3114,29 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                   </div>
                 </div>
               </div>
-            ) : (
-              // Active 5-Step Application Wizard
+            ) : (() => {
+              const showDocsStep = hasFormDocuments(selectedForm);
+              const totalWizardSteps = showDocsStep ? 5 : 4;
+              const displayWizardStep = (!showDocsStep && wizardStep === 5)
+                ? 4
+                : (!showDocsStep && wizardStep === 4 ? 3 : wizardStep);
+              const wizardStepsMeta = showDocsStep
+                ? [
+                    { step: 1, label: 'Instructions' },
+                    { step: 2, label: 'Fill Form' },
+                    { step: 3, label: 'Preview' },
+                    { step: 4, label: 'Upload Docs' },
+                    { step: 5, label: 'Receipt' }
+                  ]
+                : [
+                    { step: 1, label: 'Instructions' },
+                    { step: 2, label: 'Fill Form' },
+                    { step: 3, label: 'Preview' },
+                    { step: 4, label: 'Receipt' }
+                  ];
+
+              return (
+              // Active Dynamic Application Wizard (5 steps with docs, 4 steps without docs)
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 16px', borderBottom: '1px solid var(--border-light)' }}>
                   <button onClick={handleCloseFormWizard} className="premium-btn premium-btn-secondary" style={{ width: '40px', height: '40px', padding: 0, borderRadius: '50%' }}>
@@ -3073,31 +3144,31 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                   </button>
                   <div>
                     <h3 className="wizard-header-title" style={{ fontSize: '1rem', whiteSpace: 'pre-line', lineHeight: '1.3' }}>{selectedForm.title}</h3>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-light-muted)' }}>Apply Wizard - Step {wizardStep} of 5</p>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-light-muted)' }}>Apply Wizard - Step {displayWizardStep} of {totalWizardSteps}</p>
                   </div>
                 </div>
 
-                {/* Highly refined HSL-themed 5 Step progress path */}
+                {/* Highly refined HSL-themed Step progress path */}
                 <div className="step-wizard" style={{ marginTop: '16px' }}>
                   <div className="step-wizard-line" style={{ height: '3px', background: '#cbd5e1' }}></div>
                   <div className="step-wizard-progress" style={{
                     height: '3px',
                     background: 'var(--primary)',
-                    width: `${((wizardStep - 1) / 4) * 100}%`
+                    width: `${((displayWizardStep - 1) / (totalWizardSteps - 1)) * 100}%`
                   }}></div>
-                  {[1, 2, 3, 4, 5].map(step => (
+                  {wizardStepsMeta.map(({ step }) => (
                     <div
                       key={step}
-                      className={`step-node ${wizardStep >= step ? 'completed' : ''}`}
+                      className={`step-node ${displayWizardStep >= step ? 'completed' : ''}`}
                       style={{
                         width: '30px',
                         height: '30px',
                         fontSize: '0.8rem',
                         fontWeight: '700',
-                        backgroundColor: wizardStep >= step ? 'var(--primary)' : '#e2e8f0',
-                        color: wizardStep >= step ? '#ffffff' : '#64748b',
-                        border: wizardStep === step ? '2px solid #ffffff' : 'none',
-                        boxShadow: wizardStep === step ? '0 0 0 2px var(--primary)' : 'none'
+                        backgroundColor: displayWizardStep >= step ? 'var(--primary)' : '#e2e8f0',
+                        color: displayWizardStep >= step ? '#ffffff' : '#64748b',
+                        border: displayWizardStep === step ? '2px solid #ffffff' : 'none',
+                        boxShadow: displayWizardStep === step ? '0 0 0 2px var(--primary)' : 'none'
                       }}
                     >
                       {step}
@@ -3105,11 +3176,9 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                   ))}
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', margin: '-10px 16px 20px 16px', fontSize: '0.65rem', color: 'var(--text-light-muted)', fontWeight: 700 }}>
-                  <span>Instructions</span>
-                  <span>Fill Form</span>
-                  <span>Preview</span>
-                  <span>Upload Docs</span>
-                  <span>Receipt</span>
+                  {wizardStepsMeta.map(({ step, label }) => (
+                    <span key={step}>{label}</span>
+                  ))}
                 </div>
 
                 {/* STEP 1: INSTRUCTIONS & TERMS */}
@@ -3560,13 +3629,24 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                       >
                         Save Draft
                       </button>
-                      <button onClick={handleProceedToUploads} className="premium-btn premium-btn-primary" style={{ flex: 2 }}>Proceed to Docs <ChevronRight size={18} /></button>
+                      <button
+                        onClick={handleProceedToUploads}
+                        disabled={loading}
+                        className="premium-btn premium-btn-primary"
+                        style={{ flex: 2 }}
+                      >
+                        {showDocsStep ? (
+                          <>Proceed to Docs <ChevronRight size={18} /></>
+                        ) : (
+                          loading ? 'Submitting Application...' : 'Submit Application'
+                        )}
+                      </button>
                     </div>
                   </div>
                 )}
 
-                {/* STEP 4: UPLOAD DOCS WITH FILE SIZE / DUAL SELECTOR */}
-                {wizardStep === 4 && (
+                {/* STEP 4: UPLOAD DOCS WITH FILE SIZE / DUAL SELECTOR (Hidden when form has no valid documents) */}
+                {wizardStep === 4 && showDocsStep && (
                   <div style={{ padding: '0 16px' }}>
                     <div className="premium-card" style={{ borderTop: '6px solid var(--primary)', margin: '0 0 20px 0' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -3902,7 +3982,8 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                   </div>
                 )}
               </div>
-            )}
+              );
+            })()}
           </div>
         )}
 

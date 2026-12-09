@@ -382,7 +382,12 @@ export default function ChatbotPage({ systemSettings, onInstallApp }) {
     } else if (action.type === 'whatsapp_msg') {
       sendToWhatsApp(action.message);
     } else if (action.type === 'whatsapp_share') {
-      const shareUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(action.share_content || '')}`;
+      const shareFooter = `📢 வேலைவாய்ப்பு செய்திகள் மற்றும் முக்கிய தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள எங்கள் WhatsApp குழுவில் இணையுங்கள்! 👇\nhttps://tinyurl.com/subiwhatsapp\nதொடர்புக்கு : https://tinyurl.com/msgsubiwhatsapp`;
+      const rawContent = (action.share_content || '').trim();
+      const fullShareText = rawContent.includes('tinyurl.com/subiwhatsapp')
+        ? rawContent
+        : (rawContent ? `${rawContent}\n\n${shareFooter}` : shareFooter);
+      const shareUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(fullShareText)}`;
       window.open(shareUrl, '_blank', 'noopener,noreferrer');
     }
   };

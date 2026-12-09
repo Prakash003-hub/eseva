@@ -1462,13 +1462,15 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
     metaTwitterImg.setAttribute('content', absoluteImgUrl);
   }, [searchParams, activeTab, forms, posts, infoItems, selectedForm, selectedInfoDetails, selectedJobDetails, ogMetadata]);
 
+  const WHATSAPP_SHARE_FOOTER = `📢 வேலைவாய்ப்பு செய்திகள் மற்றும் முக்கிய தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள எங்கள் WhatsApp குழுவில் இணையுங்கள்! 👇\nhttps://tinyurl.com/subiwhatsapp\nதொடர்புக்கு : https://tinyurl.com/msgsubiwhatsapp`;
+
   // WhatsApp share utility
   const handleWhatsAppShare = (title, text, url) => {
     const absoluteUrl = url.startsWith('http')
       ? url
       : `${window.location.protocol}//${window.location.host}${url}`;
 
-    const message = `*${title}*\n${text}\n\nApply/View here: ${absoluteUrl}`;
+    const message = `*${title}*\n${text}\n\nApply/View here: ${absoluteUrl}\n\n${WHATSAPP_SHARE_FOOTER}`;
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
     window.open(waUrl, '_blank');
   };

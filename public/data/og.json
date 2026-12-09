@@ -309,6 +309,22 @@
       "description": "தமிழ்நாடு அரசுப் பணியாளர் தேர்வாணையம் (TNPSC) சார்பில் Combined Technical Services Examination (Non-Interview Posts) – II தேர்வுக்கான 1,166 காலிப்பணியிடங்கள் அறிவிக்கப்பட்டுள்ளன.\n\nAssistant Engineer, Assistant Accounts Officer, Assistant Hydro Geologist, Deputy Manager (Fisheries), Technical Executive, Executive மற்றும் Tester Chemical உள்ளிட்ட 16 வகையான பதவிகள் இதில் அடங்கும். தகுதியானவர்கள் 08 டிசம்பர் 2026 முதல் 06 ஜனவரி 2027 வரை ஆன்லைனில் விண்ணப்பிக்கலாம். அறிவிக்கை எண்: 14/2026 (விளம்பர எண்: 750).",
       "created_at": "2026-12-09T17:21:46.291Z",
       "updated_at": "2026-12-09T17:21:46.291Z"
+    },
+    "job/block-account-assistant": {
+      "id": "block-account-assistant",
+      "route_type": "job",
+      "slug": "block-account-assistant",
+      "target_path": "/job/block-account-assistant",
+      "route_key": "job/block-account-assistant",
+      "local_asset_path": "public/uploads/og_block-account-assistant.jpg",
+      "public_page_url": "https://subi-eseva-service.vercel.app/job/block-account-assistant",
+      "public_url": "https://subi-eseva-service.vercel.app/job/block-account-assistant",
+      "asset_path": "public/uploads/og_block-account-assistant.jpg",
+      "image": "/uploads/og_block-account-assistant.jpg",
+      "title": "மயிலாடுதுறை மாவட்ட நலவாழ்வுச் சங்கம் சார்பில் Block Account Assistant பணியிடத்திற்கான வேலைவாய்ப்பு",
+      "description": "மயிலாடுதுறை மாவட்ட நலவாழ்வுச் சங்கம் (District Health Society – DHS) சார்பில் Block Account Assistant பணியிடத்திற்கான வேலைவாய்ப்பு அறிவிப்பு வெளியிடப்பட்டுள்ளது.\n\nB.Com, B.A. Corporate அல்லது BCS பட்டம் பெற்றவர்கள், Block Accounts அனுபவம் மற்றும் Tally கணினித் திறன் கொண்டவர்கள் விண்ணப்பிக்கலாம். அதிகபட்ச வயது 35 ஆண்டுகள். மாதம் ₹19,000 ஊதியம் வழங்கப்படும். விண்ணப்பங்களை தபால் மூலம் 18 டிசம்பர் 2026-க்குள் சமர்ப்பிக்க வேண்டும்.",
+      "created_at": "2026-12-09T17:35:49.902Z",
+      "updated_at": "2026-12-09T17:35:49.902Z"
     }
   },
   "custom": {
@@ -596,6 +612,21 @@
       "image": "/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
       "created_at": "2026-12-09T17:21:46.291Z",
       "updated_at": "2026-12-09T17:21:46.291Z"
+    },
+    "block-account-assistant": {
+      "id": "block-account-assistant",
+      "route_type": "job",
+      "slug": "block-account-assistant",
+      "target_path": "/job/block-account-assistant",
+      "target_url": "https://subi-eseva-service.vercel.app/job/block-account-assistant",
+      "public_url": "https://subi-eseva-service.vercel.app/job/block-account-assistant",
+      "asset_path": "public/uploads/og_block-account-assistant.jpg",
+      "local_asset_path": "public/uploads/og_block-account-assistant.jpg",
+      "title": "மயிலாடுதுறை மாவட்ட நலவாழ்வுச் சங்கம் சார்பில் Block Account Assistant பணியிடத்திற்கான வேலைவாய்ப்பு",
+      "description": "மயிலாடுதுறை மாவட்ட நலவாழ்வுச் சங்கம் (District Health Society – DHS) சார்பில் Block Account Assistant பணியிடத்திற்கான வேலைவாய்ப்பு அறிவிப்பு வெளியிடப்பட்டுள்ளது.\n\nB.Com, B.A. Corporate அல்லது BCS பட்டம் பெற்றவர்கள், Block Accounts அனுபவம் மற்றும் Tally கணினித் திறன் கொண்டவர்கள் விண்ணப்பிக்கலாம். அதிகபட்ச வயது 35 ஆண்டுகள். மாதம் ₹19,000 ஊதியம் வழங்கப்படும். விண்ணப்பங்களை தபால் மூலம் 18 டிசம்பர் 2026-க்குள் சமர்ப்பிக்க வேண்டும்.",
+      "image": "/uploads/og_block-account-assistant.jpg",
+      "created_at": "2026-12-09T17:35:49.902Z",
+      "updated_at": "2026-12-09T17:35:49.902Z"
     }
   }
 }

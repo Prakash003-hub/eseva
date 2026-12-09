@@ -9,6 +9,7 @@ import ChatbotAssistantResponse from '../components/ChatbotAssistantResponse';
 import { processUserQuery, getAllServices } from '../services/chatbotAssistantEngine';
 import { getAnnouncements, saveChatbotLead } from '../services/db';
 import { SHOP_LOCATION } from '../config/shopConfig';
+import { DEFAULT_SHARE_FOOTER } from '../utils/shareUtils';
 
 const getImageUrl = (url) => {
   if (!url) return '';
@@ -382,11 +383,10 @@ export default function ChatbotPage({ systemSettings, onInstallApp }) {
     } else if (action.type === 'whatsapp_msg') {
       sendToWhatsApp(action.message);
     } else if (action.type === 'whatsapp_share') {
-      const shareFooter = `📢 வேலைவாய்ப்பு செய்திகள் மற்றும் முக்கிய தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள எங்கள் WhatsApp குழுவில் இணையுங்கள்! 👇\nhttps://tinyurl.com/subiwhatsapp\nதொடர்புக்கு : https://tinyurl.com/msgsubiwhatsapp`;
       const rawContent = (action.share_content || '').trim();
       const fullShareText = rawContent.includes('tinyurl.com/subiwhatsapp')
         ? rawContent
-        : (rawContent ? `${rawContent}\n\n${shareFooter}` : shareFooter);
+        : (rawContent ? `${rawContent}\n\n${DEFAULT_SHARE_FOOTER}` : DEFAULT_SHARE_FOOTER);
       const shareUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(fullShareText)}`;
       window.open(shareUrl, '_blank', 'noopener,noreferrer');
     }

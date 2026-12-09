@@ -109,6 +109,7 @@ import {
 import ChatbotFlowManager from '../components/admin/ChatbotFlowManager';
 import AdminPrintManager from '../components/admin/AdminPrintManager';
 import { slugifyTitle, generateUniqueInfoSlugs } from '../utils/jobSlugs';
+import { DEFAULT_SHARE_FOOTER, DEFAULT_SECTION_SHARE_CONTENTS } from '../utils/shareUtils';
 
 const safeJsonParse = (str, fallback = []) => {
   if (!str) return fallback;
@@ -463,6 +464,7 @@ export default function AdminPortal({ systemSettings }) {
     apply_url: '',
     button_name: '',
     details_doc: '',
+    share_content: '',
     coming_soon: false,
     order_index: 0
   });
@@ -540,6 +542,7 @@ export default function AdminPortal({ systemSettings }) {
         apply_url: '',
         button_name: '',
         details_doc: '',
+        share_content: '',
         coming_soon: false,
         order_index: 0
       });
@@ -562,6 +565,7 @@ export default function AdminPortal({ systemSettings }) {
       apply_url: job.apply_url || '',
       button_name: job.button_name || '',
       details_doc: job.details_doc || '',
+      share_content: job.share_content || '',
       coming_soon: job.coming_soon === true || String(job.coming_soon).toLowerCase() === 'true',
       order_index: job.order_index !== undefined ? parseInt(job.order_index) || 0 : 0
     });
@@ -717,6 +721,7 @@ export default function AdminPortal({ systemSettings }) {
     apply_url: '',
     button_name: '',
     details_doc: '',
+    share_content: '',
     coming_soon: false,
     order_index: 0
   });
@@ -4018,6 +4023,7 @@ export default function AdminPortal({ systemSettings }) {
       apply_url: '',
       button_name: '',
       details_doc: '',
+      share_content: '',
       coming_soon: false,
       order_index: 0
     });
@@ -4094,6 +4100,7 @@ export default function AdminPortal({ systemSettings }) {
         button_name: infoForm.button_name,
         link_label: infoForm.button_name,
         details_doc: infoForm.details_doc,
+        share_content: infoForm.share_content || '',
         coming_soon: Boolean(infoForm.coming_soon),
         order_index: infoForm.order_index !== undefined ? parseInt(infoForm.order_index) || 0 : 0
       };
@@ -4139,6 +4146,7 @@ export default function AdminPortal({ systemSettings }) {
       apply_url: item.apply_url || item.link_url || '',
       button_name: item.button_name || item.link_label || '',
       details_doc: resolvedDoc,
+      share_content: item.share_content || '',
       coming_soon: item.coming_soon === true || String(item.coming_soon).toLowerCase() === 'true',
       order_index: item.order_index !== undefined ? parseInt(item.order_index) || 0 : 0
     });
@@ -4406,6 +4414,19 @@ export default function AdminPortal({ systemSettings }) {
                     • <strong>table:</strong> followed by lines separated by <code>$</code> (or <code>,</code>) for green tables<br />
                     • URLs starting with <code>https://</code> in tables or text automatically convert into clickable links!
                   </span>
+                </div>
+
+                {/* Custom WhatsApp Share Content (Optional) */}
+                <div className="premium-input-group">
+                  <label className="premium-label">Custom WhatsApp Share Content (Optional)</label>
+                  <textarea
+                    rows={3}
+                    value={infoForm.share_content || ''}
+                    onChange={(e) => setInfoForm({ ...infoForm, share_content: e.target.value })}
+                    placeholder="Leave blank to use Title + Description. Section header, link & WhatsApp group footer are added automatically."
+                    className="premium-input"
+                    style={{ fontSize: '0.8rem' }}
+                  />
                 </div>
 
                 {/* Mark as Coming Soon Checkbox */}
@@ -5104,6 +5125,19 @@ export default function AdminPortal({ systemSettings }) {
                       • <strong>table:</strong> followed by lines separated by <code>$</code> (or <code>,</code>) for green tables<br />
                       • URLs starting with <code>https://</code> in tables or text automatically convert into clickable links!
                     </span>
+                  </div>
+
+                  {/* Custom WhatsApp Share Content (Optional) */}
+                  <div className="premium-input-group">
+                    <label className="premium-label">Custom WhatsApp Share Content (Optional)</label>
+                    <textarea
+                      rows={3}
+                      value={jobForm.share_content || ''}
+                      onChange={(e) => setJobForm({ ...jobForm, share_content: e.target.value })}
+                      placeholder="Leave blank to use Title + Description. Job header, link & WhatsApp group footer are added automatically."
+                      className="premium-input"
+                      style={{ fontSize: '0.8rem' }}
+                    />
                   </div>
 
                   {/* Mark as Coming Soon Checkbox */}
@@ -6696,6 +6730,79 @@ ${fullUrl}`);
                     Upload your GPay/UPI QR Code image. If uploaded, it will be shown to users instead of a dynamically generated one. If hidden, the QR section will be removed.
                   </span>
                 </div>
+
+                {/* Separate WhatsApp Share Content Settings (Job, Info, Form, Post, Print & More) */}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    try {
+                      const payload = {
+                        share_job_content: settings.share_job_content ?? DEFAULT_SECTION_SHARE_CONTENTS.job,
+                        share_info_content: settings.share_info_content ?? DEFAULT_SECTION_SHARE_CONTENTS.info,
+                        share_form_content: settings.share_form_content ?? DEFAULT_SECTION_SHARE_CONTENTS.form,
+                        share_post_content: settings.share_post_content ?? DEFAULT_SECTION_SHARE_CONTENTS.post,
+                        share_print_content: settings.share_print_content ?? DEFAULT_SECTION_SHARE_CONTENTS.print,
+                        share_more_content: settings.share_more_content ?? DEFAULT_SECTION_SHARE_CONTENTS.more,
+                        share_footer_text: settings.share_footer_text ?? DEFAULT_SHARE_FOOTER
+                      };
+                      await updateSettings(payload);
+                      setSettings((prev) => ({ ...prev, ...payload }));
+                      alert('Share content templates saved successfully!');
+                    } catch (err) {
+                      alert('Failed to save share content templates.');
+                    }
+                  }}
+                  className="premium-input-group"
+                  style={{ margin: 0, borderTop: '1px solid var(--border-light)', paddingTop: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}
+                >
+                  <div>
+                    <label className="premium-label" style={{ marginBottom: '4px', fontSize: '0.95rem', fontWeight: '800', color: 'var(--text-light-main)' }}>
+                      WhatsApp Share Content Templates (Job, Info, Form, Print & More)
+                    </label>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-light-muted)', display: 'block', lineHeight: '1.4' }}>
+                      Customize separate share intro content for each section plus the common WhatsApp group join &amp; contact footer appended to every shared link.
+                    </span>
+                  </div>
+
+                  {[
+                    { key: 'share_job_content', label: 'Job Share Content Header', def: DEFAULT_SECTION_SHARE_CONTENTS.job },
+                    { key: 'share_info_content', label: 'Info Share Content Header', def: DEFAULT_SECTION_SHARE_CONTENTS.info },
+                    { key: 'share_form_content', label: 'Form / Apply Share Content Header', def: DEFAULT_SECTION_SHARE_CONTENTS.form },
+                    { key: 'share_post_content', label: 'Posts / Updates Share Content Header', def: DEFAULT_SECTION_SHARE_CONTENTS.post },
+                    { key: 'share_print_content', label: 'Print Service Share Content Header', def: DEFAULT_SECTION_SHARE_CONTENTS.print },
+                    { key: 'share_more_content', label: 'More / Accessories / General Share Content Header', def: DEFAULT_SECTION_SHARE_CONTENTS.more }
+                  ].map((field) => (
+                    <div key={field.key}>
+                      <label style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                        {field.label}
+                      </label>
+                      <input
+                        type="text"
+                        value={settings[field.key] ?? field.def}
+                        onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
+                        className="premium-input"
+                        style={{ margin: 0, fontSize: '0.82rem' }}
+                      />
+                    </div>
+                  ))}
+
+                  <div>
+                    <label style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '4px' }}>
+                      Common WhatsApp Group Join &amp; Contact Footer (Joined to all shares)
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={settings.share_footer_text ?? DEFAULT_SHARE_FOOTER}
+                      onChange={(e) => setSettings({ ...settings, share_footer_text: e.target.value })}
+                      className="premium-input"
+                      style={{ margin: 0, fontSize: '0.8rem', lineHeight: 1.5 }}
+                    />
+                  </div>
+
+                  <button type="submit" className="premium-btn premium-btn-primary" style={{ width: 'fit-content', padding: '10px 18px', fontSize: '0.84rem' }}>
+                    Save Share Content Settings
+                  </button>
+                </form>
 
                 {/* OG Image Upload - Path to Slug Local Dev Manager */}
                 <div id="og-image-uploader-section" className="premium-input-group" style={{ margin: 0, borderTop: '1px solid var(--border-light)', paddingTop: '20px' }}>

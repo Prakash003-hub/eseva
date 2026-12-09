@@ -35,8 +35,10 @@ import {
   ZoomIn,
   ZoomOut,
   Sparkles,
-  Camera
+  Camera,
+  Share2
 } from 'lucide-react';
+import { openWhatsAppShare } from '../utils/shareUtils';
 import { 
   calculatePrintPrice, 
   submitPrintOrder, 
@@ -541,6 +543,34 @@ export default function PrintPortal({ currentUser, onLoginTrigger, systemSetting
             }}
           >
             <Search size={14} /> My Orders / நிலை அறி
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              openWhatsAppShare({
+                title: 'Online Print Service - Symbol Print',
+                text: 'Scan documents, crop & enhance images, generate A4 PDFs, and order fast shop pickup prints online!',
+                url: '/print',
+                type: 'print',
+                systemSettings
+              })
+            }
+            style={{
+              fontSize: '0.78rem',
+              fontWeight: '700',
+              padding: '6px 12px',
+              borderRadius: '8px',
+              border: '1px solid #cbd5e1',
+              background: '#ffffff',
+              color: '#047857',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px'
+            }}
+            title="Share Print Service on WhatsApp"
+          >
+            <Share2 size={14} /> Share
           </button>
         </div>
       </div>

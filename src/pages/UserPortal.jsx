@@ -4,6 +4,7 @@ import defaultJobDetailsAd from '../config/jobDetailsAd.json';
 import defaultJobDetailsInnerAd from '../config/jobDetailsInnerAd.json';
 import defaultInfoItems from '../config/infoItems.json';
 import { generateUniqueInfoSlugs } from '../utils/jobSlugs';
+import { openWhatsAppShare } from '../utils/shareUtils';
 import { useSearchParams } from 'react-router-dom';
 import {
   getPosts,
@@ -484,7 +485,7 @@ const MarqueeRow = ({
                       ? `${product.Brand === 'Other' ? product.CustomBrand : product.Brand} ${product.ModelName} Cover`
                       : (product.ProductName || `${product.Brand} Case`);
                     const text = `Category: ${product.Category}${product.Price ? `\nPrice: ₹${product.Price}` : ''}\nBuy high-quality mobile accessories at Subi e sevai.`;
-                    handleWhatsAppShare(title, text, '/user?tab=accessories');
+                    handleWhatsAppShare(title, text, '/user?tab=accessories', 'more');
                   }}
                   className="premium-btn premium-btn-secondary"
                   style={{
@@ -1462,17 +1463,19 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
     metaTwitterImg.setAttribute('content', absoluteImgUrl);
   }, [searchParams, activeTab, forms, posts, infoItems, selectedForm, selectedInfoDetails, selectedJobDetails, ogMetadata]);
 
-  const WHATSAPP_SHARE_FOOTER = `📢 வேலைவாய்ப்பு செய்திகள் மற்றும் முக்கிய தகவல்களை உடனுக்குடன் தெரிந்துகொள்ள எங்கள் WhatsApp குழுவில் இணையுங்கள்! 👇\nhttps://tinyurl.com/subiwhatsapp\nதொடர்புக்கு : https://tinyurl.com/msgsubiwhatsapp`;
-
-  // WhatsApp share utility
-  const handleWhatsAppShare = (title, text, url) => {
-    const absoluteUrl = url.startsWith('http')
-      ? url
-      : `${window.location.protocol}//${window.location.host}${url}`;
-
-    const message = `*${title}*\n${text}\n\nApply/View here: ${absoluteUrl}\n\n${WHATSAPP_SHARE_FOOTER}`;
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`;
-    window.open(waUrl, '_blank');
+  // WhatsApp share utility (supports per-section templates & custom share text)
+  const handleWhatsAppShare = (title, text, url, optionsOrType = 'more') => {
+    const opts = typeof optionsOrType === 'string'
+      ? { type: optionsOrType, customShare: '' }
+      : (optionsOrType || {});
+    openWhatsAppShare({
+      title,
+      text,
+      url,
+      type: opts.type || 'more',
+      customShare: opts.customShare || '',
+      systemSettings
+    });
   };
 
   useEffect(() => {
@@ -2898,7 +2901,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                         )}
                         <button
                           type="button"
-                          onClick={() => handleWhatsAppShare(post.title, post.description, `/post/${post.id}`)}
+                          onClick={() => handleWhatsAppShare(post.title, post.description, `/post/${post.id}`, { type: 'post', customShare: post.share_content })}
                           className="premium-btn premium-btn-primary"
                           style={{
                             width: post.apply_url && post.apply_url.trim() !== '' && post.apply_url.trim().toLowerCase() !== 'none' ? '42px' : '100%',
@@ -3076,7 +3079,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                                     {(!isUpcoming || isManualComingSoon) && (
                                       <button
                                         type="button"
-                                        onClick={() => handleWhatsAppShare(form.title, `Apply for ${form.title} easily through our E-Sevai portal.`, `/form/${form.slug || form.id}`)}
+                                        onClick={() => handleWhatsAppShare(form.title, `Apply for ${form.title} easily through our E-Sevai portal.`, `/form/${form.slug || form.id}`, { type: 'form', customShare: form.share_content })}
                                         className="premium-btn premium-btn-primary"
                                         style={{ width: '42px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                                         title="Share on WhatsApp"
@@ -4082,7 +4085,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleWhatsAppShare(selectedJobDetails.title, selectedJobDetails.description, `/job/${selectedJobDetails.id}`)}
+                          onClick={() => handleWhatsAppShare(selectedJobDetails.title, selectedJobDetails.description, `/job/${selectedJobDetails.slug || selectedJobDetails.id}`, { type: 'job', customShare: selectedJobDetails.share_content })}
                           className="premium-btn premium-btn-primary"
                           style={{ width: '52px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
                           title="Share on WhatsApp"
@@ -4094,7 +4097,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                       <div style={{ marginTop: '24px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '24px' }}>
                         <button
                           type="button"
-                          onClick={() => handleWhatsAppShare(selectedJobDetails.title, selectedJobDetails.description, `/job/${selectedJobDetails.id}`)}
+                          onClick={() => handleWhatsAppShare(selectedJobDetails.title, selectedJobDetails.description, `/job/${selectedJobDetails.slug || selectedJobDetails.id}`, { type: 'job', customShare: selectedJobDetails.share_content })}
                           className="premium-btn premium-btn-primary"
                           style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '14px', fontSize: '1.1rem', borderRadius: '8px', fontWeight: 'bold' }}
                           title="Share on WhatsApp"
@@ -4161,7 +4164,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleWhatsAppShare(job.title, job.description, `/job/${job.slug || job.id}`)}
+                          onClick={() => handleWhatsAppShare(job.title, job.description, `/job/${job.slug || job.id}`, { type: 'job', customShare: job.share_content })}
                           className="premium-btn premium-btn-primary"
                           style={{ width: '42px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                           title="Share on WhatsApp"
@@ -4281,7 +4284,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleWhatsAppShare(selectedInfoDetails.title, shareDesc, sharePath)}
+                              onClick={() => handleWhatsAppShare(selectedInfoDetails.title, shareDesc, sharePath, { type: 'info', customShare: selectedInfoDetails.share_content })}
                               className="premium-btn premium-btn-primary"
                               style={{ width: '52px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px' }}
                               title="Share on WhatsApp"
@@ -4296,7 +4299,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                         <div style={{ marginTop: '24px', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '24px' }}>
                           <button
                             type="button"
-                            onClick={() => handleWhatsAppShare(selectedInfoDetails.title, shareDesc, sharePath)}
+                            onClick={() => handleWhatsAppShare(selectedInfoDetails.title, shareDesc, sharePath, { type: 'info', customShare: selectedInfoDetails.share_content })}
                             className="premium-btn premium-btn-primary"
                             style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '14px', fontSize: '1.1rem', borderRadius: '8px', fontWeight: 'bold' }}
                             title="Share on WhatsApp"
@@ -4364,7 +4367,7 @@ export default function UserPortal({ currentUser, onUpdateProfile }) {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleWhatsAppShare(item.title, itemDesc, `/info/${item.slug || item.id}`)}
+                            onClick={() => handleWhatsAppShare(item.title, itemDesc, `/info/${item.slug || item.id}`, { type: 'info', customShare: item.share_content })}
                             className="premium-btn premium-btn-primary"
                             style={{ width: '42px', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                             title="Share on WhatsApp"

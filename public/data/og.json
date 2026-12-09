@@ -293,6 +293,22 @@
       "description": "தமிழ்நாடு ஊரக வளர்ச்சி மற்றும் ஊராட்சித் துறை (TNRD) சார்பில் 2026 ஆம் ஆண்டிற்கான கிராம ஊராட்சி செயலர் பணியிடங்களுக்கான ஆட்சேர்ப்பு அறிவிப்பு வெளியிடப்பட்டுள்ளது. திருநெல்வேலி மாவட்டத்தில் 32 காலிப்பணியிடங்கள் அறிவிக்கப்பட்டுள்ளன. 10ஆம் வகுப்பு தேர்ச்சி பெற்றவர்கள் விண்ணப்பிக்கலாம். மாத சம்பளம் ₹15,900 முதல் ₹58,500 வரை வழங்கப்படும்.",
       "created_at": "2026-12-04T10:23:31.401Z",
       "updated_at": "2026-12-04T10:23:31.401Z"
+    },
+    "job/tnpsc-ctse-recruitment-2027-1166": {
+      "id": "tnpsc-ctse-recruitment-2027-1166",
+      "route_type": "job",
+      "slug": "tnpsc-ctse-recruitment-2027-1166",
+      "target_path": "/job/tnpsc-ctse-recruitment-2027-1166",
+      "route_key": "job/tnpsc-ctse-recruitment-2027-1166",
+      "local_asset_path": "public/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
+      "public_page_url": "https://subi-eseva-service.vercel.app/job/tnpsc-ctse-recruitment-2027-1166",
+      "public_url": "https://subi-eseva-service.vercel.app/job/tnpsc-ctse-recruitment-2027-1166",
+      "asset_path": "public/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
+      "image": "/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
+      "title": "TNPSC CTSE Recruitment 2027 – 1166 காலிப்பணியிடங்கள்",
+      "description": "தமிழ்நாடு அரசுப் பணியாளர் தேர்வாணையம் (TNPSC) சார்பில் Combined Technical Services Examination (Non-Interview Posts) – II தேர்வுக்கான 1,166 காலிப்பணியிடங்கள் அறிவிக்கப்பட்டுள்ளன.\n\nAssistant Engineer, Assistant Accounts Officer, Assistant Hydro Geologist, Deputy Manager (Fisheries), Technical Executive, Executive மற்றும் Tester Chemical உள்ளிட்ட 16 வகையான பதவிகள் இதில் அடங்கும். தகுதியானவர்கள் 08 டிசம்பர் 2026 முதல் 06 ஜனவரி 2027 வரை ஆன்லைனில் விண்ணப்பிக்கலாம். அறிவிக்கை எண்: 14/2026 (விளம்பர எண்: 750).",
+      "created_at": "2026-12-09T17:21:46.291Z",
+      "updated_at": "2026-12-09T17:21:46.291Z"
     }
   },
   "custom": {
@@ -565,6 +581,21 @@
       "image": "/uploads/og_job-1796379781244.jpg",
       "created_at": "2026-12-04T10:23:31.401Z",
       "updated_at": "2026-12-04T10:23:31.401Z"
+    },
+    "tnpsc-ctse-recruitment-2027-1166": {
+      "id": "tnpsc-ctse-recruitment-2027-1166",
+      "route_type": "job",
+      "slug": "tnpsc-ctse-recruitment-2027-1166",
+      "target_path": "/job/tnpsc-ctse-recruitment-2027-1166",
+      "target_url": "https://subi-eseva-service.vercel.app/job/tnpsc-ctse-recruitment-2027-1166",
+      "public_url": "https://subi-eseva-service.vercel.app/job/tnpsc-ctse-recruitment-2027-1166",
+      "asset_path": "public/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
+      "local_asset_path": "public/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
+      "title": "TNPSC CTSE Recruitment 2027 – 1166 காலிப்பணியிடங்கள்",
+      "description": "தமிழ்நாடு அரசுப் பணியாளர் தேர்வாணையம் (TNPSC) சார்பில் Combined Technical Services Examination (Non-Interview Posts) – II தேர்வுக்கான 1,166 காலிப்பணியிடங்கள் அறிவிக்கப்பட்டுள்ளன.\n\nAssistant Engineer, Assistant Accounts Officer, Assistant Hydro Geologist, Deputy Manager (Fisheries), Technical Executive, Executive மற்றும் Tester Chemical உள்ளிட்ட 16 வகையான பதவிகள் இதில் அடங்கும். தகுதியானவர்கள் 08 டிசம்பர் 2026 முதல் 06 ஜனவரி 2027 வரை ஆன்லைனில் விண்ணப்பிக்கலாம். அறிவிக்கை எண்: 14/2026 (விளம்பர எண்: 750).",
+      "image": "/uploads/og_tnpsc-ctse-recruitment-2027-1166.jpg",
+      "created_at": "2026-12-09T17:21:46.291Z",
+      "updated_at": "2026-12-09T17:21:46.291Z"
     }
   }
 }

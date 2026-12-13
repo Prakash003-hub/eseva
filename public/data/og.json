@@ -325,6 +325,22 @@
       "description": "மயிலாடுதுறை மாவட்ட நலவாழ்வுச் சங்கம் (District Health Society – DHS) சார்பில் Block Account Assistant பணியிடத்திற்கான வேலைவாய்ப்பு அறிவிப்பு வெளியிடப்பட்டுள்ளது.\n\nB.Com, B.A. Corporate அல்லது BCS பட்டம் பெற்றவர்கள், Block Accounts அனுபவம் மற்றும் Tally கணினித் திறன் கொண்டவர்கள் விண்ணப்பிக்கலாம். அதிகபட்ச வயது 35 ஆண்டுகள். மாதம் ₹19,000 ஊதியம் வழங்கப்படும். விண்ணப்பங்களை தபால் மூலம் 18 டிசம்பர் 2026-க்குள் சமர்ப்பிக்க வேண்டும்.",
       "created_at": "2026-12-09T17:35:49.902Z",
       "updated_at": "2026-12-09T17:35:49.902Z"
+    },
+    "job/250": {
+      "id": "250",
+      "route_type": "job",
+      "slug": "250",
+      "target_path": "/job/250",
+      "route_key": "job/250",
+      "local_asset_path": "public/uploads/og_250.jpg",
+      "public_page_url": "https://subi-eseva-service.vercel.app/job/250",
+      "public_url": "https://subi-eseva-service.vercel.app/job/250",
+      "asset_path": "public/uploads/og_250.jpg",
+      "image": "/uploads/og_250.jpg",
+      "title": "தமிழ்நாடு ஊரக உள்ளாட்சி – 250 முக்கிய வினா–விடைகள்",
+      "description": "“இந்தத் தகவல் பயனுள்ளதாக இருந்தால், உங்கள் நண்பர்களுக்கும் தேவைப்படுவோருக்கும் மறக்காமல் பகிருங்கள்!”",
+      "created_at": "2026-12-13T07:31:17.749Z",
+      "updated_at": "2026-12-13T07:31:17.749Z"
     }
   },
   "custom": {
@@ -357,6 +373,21 @@
       "image": "/uploads/og_3.jpg",
       "created_at": "2026-08-02T05:20:49.080Z",
       "updated_at": "2026-08-07T14:05:48.011Z"
+    },
+    "250": {
+      "id": "250",
+      "route_type": "job",
+      "slug": "250",
+      "target_path": "/job/250",
+      "target_url": "https://subi-eseva-service.vercel.app/job/250",
+      "public_url": "https://subi-eseva-service.vercel.app/job/250",
+      "asset_path": "public/uploads/og_250.jpg",
+      "local_asset_path": "public/uploads/og_250.jpg",
+      "title": "தமிழ்நாடு ஊரக உள்ளாட்சி – 250 முக்கிய வினா–விடைகள்",
+      "description": "“இந்தத் தகவல் பயனுள்ளதாக இருந்தால், உங்கள் நண்பர்களுக்கும் தேவைப்படுவோருக்கும் மறக்காமல் பகிருங்கள்!”",
+      "image": "/uploads/og_250.jpg",
+      "created_at": "2026-12-13T07:31:17.749Z",
+      "updated_at": "2026-12-13T07:31:17.749Z"
     },
     "1788174169350": {
       "id": "1788174169350",
